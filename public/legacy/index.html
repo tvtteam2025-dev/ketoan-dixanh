@@ -59,6 +59,7 @@
               <button class="nav-item" data-view="payroll" type="button">Bảng lương lái xe</button>
               <button class="nav-item" data-view="closedPayroll" type="button">Bảng lương đã chốt</button>
               <button class="nav-item" data-view="payrollDeductions" type="button">Quản lý khoản trừ</button>
+              <button class="nav-item" data-view="socialInsurance" type="button">Khai báo BHXH</button>
             </div>
           </div>
           <div class="nav-group">
@@ -682,6 +683,31 @@
             <div class="table-wrap"><table class="deduction-type-table"><thead><tr><th>STT</th><th>Tên khoản trừ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="deductionTypeTableBody"><tr><td colspan="4" class="empty">Đang tải danh mục...</td></tr></tbody></table></div>
           </div>
         </section>
+
+        <section id="socialInsuranceView" class="view">
+          <div class="panel payroll-deductions-panel">
+            <div class="panel-title payroll-title">
+              <div><h2>Khai báo khoản trừ BHXH</h2><p>Tự động trừ hằng tháng từ tháng bắt đầu; ngừng khai báo sẽ dừng từ tháng hiện tại.</p></div>
+              <div class="payroll-controls"><button id="openSocialInsuranceDialog" type="button">+ Khai báo BHXH</button></div>
+            </div>
+            <div class="payroll-summary" id="socialInsuranceSummary">Đang tải khai báo BHXH...</div>
+            <div class="table-wrap"><table><thead><tr><th>STT</th><th>Nhân viên</th><th>Nhóm</th><th>Tháng bắt đầu</th><th>Mức trừ / tháng</th><th>Ghi chú</th><th>Người khai báo</th><th>Thao tác</th></tr></thead><tbody id="socialInsuranceTableBody"><tr><td colspan="8" class="empty">Đang tải dữ liệu...</td></tr></tbody></table></div>
+          </div>
+        </section>
+
+        <dialog id="socialInsuranceDialog" class="salary-dialog">
+          <div class="dialog-panel salary-dialog-panel deduction-dialog-panel">
+            <div class="salary-dialog-title"><div><h2>Khai báo khoản trừ BHXH</h2><p>Khoản trừ sẽ tự động được cộng vào lương từng tháng cho đến khi ngừng khai báo.</p></div><button class="secondary small" id="closeSocialInsuranceDialog" type="button">Đóng</button></div>
+            <form id="socialInsuranceForm" class="salary-form">
+              <label class="required">Nhóm nhân viên<select id="socialInsuranceViewType" required><option value="travel">Lái xe Travel</option><option value="cargo">Xe Hàng</option></select></label>
+              <label class="required">Tháng bắt đầu<input id="socialInsuranceEffectiveMonth" type="month" required /></label>
+              <label class="required">Nhân viên<select id="socialInsuranceEmployee" data-searchable="true" required><option value="">Chọn nhân viên</option></select></label>
+              <label class="required">Mức trừ mỗi tháng<input id="socialInsuranceAmount" type="text" inputmode="numeric" placeholder="0" required /></label>
+              <label>Ghi chú<textarea id="socialInsuranceNote" rows="3" placeholder="Nội dung khai báo (nếu có)"></textarea></label>
+              <div class="fuel-form-actions"><span id="socialInsuranceFormStatus" class="form-status"></span><button type="submit">Lưu khai báo</button><button class="secondary" id="cancelSocialInsuranceDialog" type="button">Hủy</button></div>
+            </form>
+          </div>
+        </dialog>
 
         <dialog id="deductionTypeDialog" class="salary-dialog">
           <div class="dialog-panel salary-dialog-panel deduction-type-dialog-panel">
@@ -1994,6 +2020,6 @@
       </form>
     </dialog>
 
-  <script src="/legacy/app.js?v=fuel-standard-20261109" type="module"></script>
+  <script src="/legacy/app.js?v=social-insurance-20261204" type="module"></script>
   </body>
 </html>

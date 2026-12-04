@@ -39,6 +39,7 @@ const state = {
   payrollNotes: {},
   closedPayroll: { month: "", viewType: "travel", rows: [], locked: false },
   payrollDeductions: { month: "", rows: [], drivers: [] },
+  socialInsurance: { rows: [], drivers: [] },
   deductionTypes: [],
   carWash: { rows: [], drivers: [], onShiftDrivers: [], fromDate: "", toDate: "", vehicleCount: 0, washCount: 0 },
   fuel: { rows: [], drivers: [], prices: [], standard: [], standardMonth: "", standardRate: 0.075, price: 0, priceDeclared: false, standardLocked: false, standardLockedBy: "", standardLockedAt: "" },
@@ -101,6 +102,7 @@ const pageMeta = {
   payroll: ["Bảng lương lái xe", "Tổng hợp lương Travel và Xe Hàng theo từng tháng."],
   closedPayroll: ["Bảng lương đã chốt", "Lưu lịch sử bảng lương đã khóa và xác nhận chuyển lương."],
   payrollDeductions: ["Quản lý khoản trừ lương", "Khai báo các khoản trừ theo từng tài xế và tháng."],
+  socialInsurance: ["Khai báo khoản trừ BHXH", "Tự động khấu trừ BHXH hằng tháng cho nhân viên đang hiệu lực."],
   fuel: ["Quản lý xăng Travel", "Theo dõi nhiên liệu, định mức 0,075 lít/km; riêng Toyota Innova 0,08 lít/km."],
   fuelStandard: ["Tính định mức xăng Travel", "Đối chiếu kilomet, số lít đã đổ và định mức tiêu hao của lái xe Travel."],
   fuelPrices: ["Khai báo giá xăng theo tháng", "Lưu đơn giá xăng áp dụng cho việc tính định mức theo từng tháng."],
@@ -861,7 +863,7 @@ async function checkAppVersion() {
 }
 
 const disabledViews = new Set(["overnightCalculator"]);
-const accountingViews = new Set(["orders", "incidentReports", "attendance", "cargoAttendance", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "invoiceOrders", "debtOrders", "commissionOrders", "reports", "permissions"]);
+const accountingViews = new Set(["orders", "incidentReports", "attendance", "cargoAttendance", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "socialInsurance", "invoiceOrders", "debtOrders", "commissionOrders", "reports", "permissions"]);
 const accountingActions = new Set(["manage_invoices", "create_invoice_groups", "export_invoices", "export_excel", "export_debts", "manage_debts", "manage_commissions", "export_commissions", "manage_remittance_status", "manage_attendance", "manage_fuel", "manage_car_wash", "manage_driver_salaries", "manage_payroll_deductions", "lock_payroll", "manage_users"]);
 
 function can(action) {
@@ -873,7 +875,7 @@ function can(action) {
 function canView(view) {
   if (!accountingViews.has(view)) return false;
   if (view === "incidentReports" && ["admin", "ke_toan"].includes(state.currentUser?.role)) return true;
-  if (["attendance", "cargoAttendance", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions"].includes(view) && ["admin", "ke_toan"].includes(state.currentUser?.role)) return true;
+  if (["attendance", "cargoAttendance", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "socialInsurance"].includes(view) && ["admin", "ke_toan"].includes(state.currentUser?.role)) return true;
   if (state.currentUser?.role === "admin") return true;
   return (state.permissions.views || []).includes(view);
 }
@@ -1554,6 +1556,7 @@ function switchView(view) {
   if (view === "payroll") loadPayroll(false);
   if (view === "closedPayroll") loadClosedPayroll(false);
   if (view === "payrollDeductions") loadPayrollDeductions(false);
+  if (view === "socialInsurance") loadSocialInsurance();
   if (view === "cskhShiftReports") syncCskhShiftForm();
   if (view === "incidentReports") renderIncidentReports();
   if (state.currentUser) loadData(state.activeView, false);
@@ -5395,6 +5398,49 @@ async function manageDeductionTypeClick(event){
   try{await fetchJson(`/api/proxy/accounting/deduction-types/${encodeURIComponent(id)}`,{method:"DELETE"});await loadPayrollDeductions(true);}catch(error){alert(error.message||"Không thể ngừng sử dụng loại khoản trừ.");}
 }
 
+function renderSocialInsuranceEmployees() {
+  const select=document.querySelector("#socialInsuranceEmployee"); if(!select)return;
+  const selected=select.value,drivers=Array.isArray(state.socialInsurance?.drivers)?state.socialInsurance.drivers:[];
+  select.innerHTML=`<option value="">Chọn nhân viên</option>${drivers.map(driver=>`<option value="${escapeHtml(driver.employeeCode)}" data-name="${escapeHtml(driver.employeeName)}">${escapeHtml(driver.employeeName)} · ${escapeHtml(driver.employeeCode)}</option>`).join("")}`;
+  if([...select.options].some(option=>option.value===selected))select.value=selected;
+  scheduleSearchableSelectRefresh();
+}
+
+function renderSocialInsurance() {
+  const rows=state.socialInsurance?.rows||[],body=document.querySelector("#socialInsuranceTableBody"),summary=document.querySelector("#socialInsuranceSummary"); if(!body||!summary)return;
+  body.innerHTML=rows.map((row,index)=>`<tr><td>${index+1}</td><td><strong>${escapeHtml(row.employeeName||row.employeeCode)}</strong><div class="muted">${escapeHtml(row.employeeCode)}</div></td><td>${row.viewType==="cargo"?"Xe Hàng":"Lái xe Travel"}</td><td>${escapeHtml(row.effectiveMonth||"")}</td><td><strong>${formatMoney(row.amount)} đ</strong></td><td>${escapeHtml(row.note||"—")}</td><td>${escapeHtml(row.createdBy||"—")}<div class="muted">${escapeHtml(row.createdAt||"")}</div></td><td><button class="small danger" data-action="end-social-insurance" data-id="${escapeHtml(row.id)}" type="button">Ngừng khai báo</button></td></tr>`).join("")||`<tr><td colspan="8" class="empty">Chưa có khai báo BHXH đang hiệu lực.</td></tr>`;
+  summary.textContent=`${rows.length} nhân viên đang được khấu trừ BHXH định kỳ hằng tháng.`;
+  renderSocialInsuranceEmployees();
+}
+
+async function loadSocialInsurance() {
+  const summary=document.querySelector("#socialInsuranceSummary"); if(summary)summary.textContent="Đang tải khai báo BHXH...";
+  try { const [declarations,salaries]=await Promise.all([fetchJson("/api/proxy/accounting/social-insurance",{},90000),fetchJson("/api/proxy/accounting/driver-salaries",{},90000)]); state.socialInsurance={rows:declarations.rows||[],drivers:salaries.drivers||[]}; renderSocialInsurance(); }
+  catch(error){if(summary)summary.textContent=error.message||"Không thể tải khai báo BHXH.";}
+}
+
+function openSocialInsuranceDialog() {
+  const dialog=document.querySelector("#socialInsuranceDialog"),form=document.querySelector("#socialInsuranceForm"); if(!dialog||!form)return;
+  form.reset(); document.querySelector("#socialInsuranceEffectiveMonth").value=localMonthForInput(); document.querySelector("#socialInsuranceFormStatus").textContent=""; renderSocialInsuranceEmployees(); dialog.showModal();
+}
+function closeSocialInsuranceDialog(){document.querySelector("#socialInsuranceDialog")?.close();}
+
+async function saveSocialInsurance(event) {
+  event.preventDefault(); const form=event.currentTarget,employee=document.querySelector("#socialInsuranceEmployee"),option=employee?.selectedOptions?.[0],amount=salaryNumber(document.querySelector("#socialInsuranceAmount")?.value),effectiveMonth=document.querySelector("#socialInsuranceEffectiveMonth")?.value||"";
+  if(!employee?.value||!effectiveMonth||amount<=0){alert("Vui lòng chọn nhân viên, tháng bắt đầu và nhập mức trừ lớn hơn 0.");return;}
+  const button=form.querySelector('button[type="submit"]'); if(button)button.disabled=true;
+  const payload={viewType:document.querySelector("#socialInsuranceViewType")?.value||"travel",employeeCode:employee.value,employeeName:option?.dataset?.name||"",effectiveMonth,amount,note:document.querySelector("#socialInsuranceNote")?.value.trim()||""};
+  try{await fetchJson("/api/proxy/accounting/social-insurance",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)},90000);closeSocialInsuranceDialog();await loadSocialInsurance();if(state.payroll?.month>=effectiveMonth)await loadPayroll(true);}
+  catch(error){document.querySelector("#socialInsuranceFormStatus").textContent=error.message||"Không thể lưu khai báo BHXH.";}
+  finally{if(button)button.disabled=false;}
+}
+
+async function manageSocialInsuranceClick(event) {
+  const button=event.target.closest('button[data-action="end-social-insurance"]'),id=button?.dataset?.id;if(!id)return;
+  const row=(state.socialInsurance?.rows||[]).find(item=>String(item.id)===String(id));if(!row||!confirm(`Ngừng tự động trừ BHXH của ${row.employeeName||row.employeeCode} từ tháng hiện tại?`))return;
+  try{await fetchJson(`/api/proxy/accounting/social-insurance/${encodeURIComponent(id)}`,{method:"DELETE"},90000);await loadSocialInsurance();if(state.payroll?.month===localMonthForInput())await loadPayroll(true);}catch(error){alert(error.message||"Không thể ngừng khai báo BHXH.");}
+}
+
 document.querySelector("#deductionMonth")?.addEventListener("change",()=>loadPayrollDeductions(true));
 document.querySelector("#openDeductionDialog")?.addEventListener("click",()=>openDeductionDialog());
 document.querySelector("#closeDeductionDialog")?.addEventListener("click",closeDeductionDialog);
@@ -5407,6 +5453,11 @@ document.querySelector("#closeDeductionTypeDialog")?.addEventListener("click",cl
 document.querySelector("#cancelDeductionTypeDialog")?.addEventListener("click",closeDeductionTypeDialog);
 document.querySelector("#deductionTypeForm")?.addEventListener("submit",saveDeductionType);
 document.querySelector("#deductionTypeTableBody")?.addEventListener("click",manageDeductionTypeClick);
+document.querySelector("#openSocialInsuranceDialog")?.addEventListener("click",openSocialInsuranceDialog);
+document.querySelector("#closeSocialInsuranceDialog")?.addEventListener("click",closeSocialInsuranceDialog);
+document.querySelector("#cancelSocialInsuranceDialog")?.addEventListener("click",closeSocialInsuranceDialog);
+document.querySelector("#socialInsuranceForm")?.addEventListener("submit",saveSocialInsurance);
+document.querySelector("#socialInsuranceTableBody")?.addEventListener("click",manageSocialInsuranceClick);
 
 const viewDataSources = {
   dashboard: ["roster", "franchiseVehicles", "customers", "contracts", "orders"],
@@ -5421,6 +5472,7 @@ const viewDataSources = {
   payroll: [],
   closedPayroll: [],
   payrollDeductions: [],
+  socialInsurance: [],
   calendar: ["roster", "calendarVehicleOrder", "franchiseVehicles", "orders"],
   vehicles: ["roster"],
   franchiseVehicles: ["franchiseVehicles"],
