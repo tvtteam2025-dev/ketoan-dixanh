@@ -691,7 +691,7 @@
               <div class="payroll-controls"><button id="openSocialInsuranceDialog" type="button">+ Khai báo BHXH</button></div>
             </div>
             <div class="payroll-summary" id="socialInsuranceSummary">Đang tải khai báo BHXH...</div>
-            <div class="table-wrap"><table><thead><tr><th>STT</th><th>Nhân viên</th><th>Nhóm</th><th>Tháng bắt đầu</th><th>Mức trừ / tháng</th><th>Ghi chú</th><th>Người khai báo</th><th>Thao tác</th></tr></thead><tbody id="socialInsuranceTableBody"><tr><td colspan="8" class="empty">Đang tải dữ liệu...</td></tr></tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>STT</th><th>Nhân viên</th><th>Phạm vi</th><th>Tháng bắt đầu</th><th>Mức trừ / tháng</th><th>Ghi chú</th><th>Người khai báo</th><th>Thao tác</th></tr></thead><tbody id="socialInsuranceTableBody"><tr><td colspan="8" class="empty">Đang tải dữ liệu...</td></tr></tbody></table></div>
           </div>
         </section>
 
@@ -699,7 +699,7 @@
           <div class="dialog-panel salary-dialog-panel deduction-dialog-panel">
             <div class="salary-dialog-title"><div><h2>Khai báo khoản trừ BHXH</h2><p>Khoản trừ sẽ tự động được cộng vào lương từng tháng cho đến khi ngừng khai báo.</p></div><button class="secondary small" id="closeSocialInsuranceDialog" type="button">Đóng</button></div>
             <form id="socialInsuranceForm" class="salary-form">
-              <label class="required">Nhóm nhân viên<select id="socialInsuranceViewType" required><option value="travel">Lái xe Travel</option><option value="cargo">Xe Hàng</option></select></label>
+              <label>Phạm vi<input type="text" value="Theo nhân viên (Travel và Xe Hàng)" disabled /></label>
               <label class="required">Tháng bắt đầu<input id="socialInsuranceEffectiveMonth" type="month" required /></label>
               <label class="required">Nhân viên<select id="socialInsuranceEmployee" data-searchable="true" required><option value="">Chọn nhân viên</option></select></label>
               <label class="required">Mức trừ mỗi tháng<input id="socialInsuranceAmount" type="text" inputmode="numeric" placeholder="0" required /></label>
