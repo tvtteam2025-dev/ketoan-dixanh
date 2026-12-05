@@ -5408,7 +5408,7 @@ function renderSocialInsuranceEmployees() {
 
 function renderSocialInsurance() {
   const rows=state.socialInsurance?.rows||[],body=document.querySelector("#socialInsuranceTableBody"),summary=document.querySelector("#socialInsuranceSummary"); if(!body||!summary)return;
-  body.innerHTML=rows.map((row,index)=>`<tr><td>${index+1}</td><td><strong>${escapeHtml(row.employeeName||row.employeeCode)}</strong><div class="muted">${escapeHtml(row.employeeCode)}</div></td><td>Theo nhân viên</td><td>${escapeHtml(row.effectiveMonth||"")}</td><td><strong>${formatMoney(row.amount)} đ</strong></td><td>${escapeHtml(row.note||"—")}</td><td>${escapeHtml(row.createdBy||"—")}<div class="muted">${escapeHtml(row.createdAt||"")}</div></td><td><button class="small danger" data-action="end-social-insurance" data-id="${escapeHtml(row.id)}" type="button">Ngừng khai báo</button></td></tr>`).join("")||`<tr><td colspan="8" class="empty">Chưa có khai báo BHXH đang hiệu lực.</td></tr>`;
+  body.innerHTML=rows.map((row,index)=>`<tr><td>${index+1}</td><td><strong>${escapeHtml(row.employeeName||row.employeeCode)}</strong><div class="muted">${escapeHtml(row.employeeCode)}</div></td><td>Theo nhân viên</td><td>${escapeHtml(row.effectiveMonth||"")}</td><td><strong>${formatMoney(row.amount)} đ</strong></td><td>${escapeHtml(row.note||"—")}</td><td>${escapeHtml(row.createdBy||"—")}<div class="muted">${escapeHtml(row.createdAt||"")}</div></td><td><div class="row-actions"><button class="small secondary" data-action="edit-social-insurance" data-id="${escapeHtml(row.id)}" type="button">Sửa</button><button class="small danger" data-action="end-social-insurance" data-id="${escapeHtml(row.id)}" type="button">Ngừng khai báo</button></div></td></tr>`).join("")||`<tr><td colspan="8" class="empty">Chưa có khai báo BHXH đang hiệu lực.</td></tr>`;
   summary.textContent=`${rows.length} nhân viên đang được khấu trừ BHXH định kỳ hằng tháng.`;
   renderSocialInsuranceEmployees();
 }
@@ -5419,9 +5419,9 @@ async function loadSocialInsurance() {
   catch(error){if(summary)summary.textContent=error.message||"Không thể tải khai báo BHXH.";}
 }
 
-function openSocialInsuranceDialog() {
+function openSocialInsuranceDialog(row=null) {
   const dialog=document.querySelector("#socialInsuranceDialog"),form=document.querySelector("#socialInsuranceForm"); if(!dialog||!form)return;
-  form.reset(); document.querySelector("#socialInsuranceEffectiveMonth").value=localMonthForInput(); document.querySelector("#socialInsuranceFormStatus").textContent=""; renderSocialInsuranceEmployees(); dialog.showModal();
+  form.reset(); form.dataset.editing=row?.id||""; document.querySelector("#socialInsuranceDialogTitle").textContent=row?`Sửa BHXH · ${row.employeeName||row.employeeCode}`:"Khai báo khoản trừ BHXH"; document.querySelector("#socialInsuranceEffectiveMonth").value=row?.effectiveMonth||localMonthForInput(); document.querySelector("#socialInsuranceAmount").value=row?formatMoney(row.amount):""; document.querySelector("#socialInsuranceNote").value=row?.note||""; document.querySelector("#socialInsuranceFormStatus").textContent=""; renderSocialInsuranceEmployees(); document.querySelector("#socialInsuranceEmployee").value=row?.employeeCode||""; scheduleSearchableSelectRefresh(); dialog.showModal();
 }
 function closeSocialInsuranceDialog(){document.querySelector("#socialInsuranceDialog")?.close();}
 
@@ -5430,14 +5430,16 @@ async function saveSocialInsurance(event) {
   if(!employee?.value||!effectiveMonth||amount<=0){alert("Vui lòng chọn nhân viên, tháng bắt đầu và nhập mức trừ lớn hơn 0.");return;}
   const button=form.querySelector('button[type="submit"]'); if(button)button.disabled=true;
   const payload={viewType:"travel",employeeCode:employee.value,employeeName:option?.dataset?.name||"",effectiveMonth,amount,note:document.querySelector("#socialInsuranceNote")?.value.trim()||""};
-  try{await fetchJson("/api/proxy/accounting/social-insurance",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)},90000);closeSocialInsuranceDialog();await loadSocialInsurance();if(state.payroll?.month>=effectiveMonth)await loadPayroll(true);}
+  try{const id=form.dataset.editing;await fetchJson(id?`/api/proxy/accounting/social-insurance/${encodeURIComponent(id)}`:"/api/proxy/accounting/social-insurance",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)},90000);closeSocialInsuranceDialog();await loadSocialInsurance();if(state.payroll?.month>=effectiveMonth)await loadPayroll(true);}
   catch(error){document.querySelector("#socialInsuranceFormStatus").textContent=error.message||"Không thể lưu khai báo BHXH.";}
   finally{if(button)button.disabled=false;}
 }
 
 async function manageSocialInsuranceClick(event) {
-  const button=event.target.closest('button[data-action="end-social-insurance"]'),id=button?.dataset?.id;if(!id)return;
-  const row=(state.socialInsurance?.rows||[]).find(item=>String(item.id)===String(id));if(!row||!confirm(`Ngừng tự động trừ BHXH của ${row.employeeName||row.employeeCode} từ tháng hiện tại?`))return;
+  const button=event.target.closest("button[data-action]"),id=button?.dataset?.id;if(!id)return;
+  const row=(state.socialInsurance?.rows||[]).find(item=>String(item.id)===String(id));if(!row)return;
+  if(button.dataset.action==="edit-social-insurance"){openSocialInsuranceDialog(row);return;}
+  if(!confirm(`Ngừng tự động trừ BHXH của ${row.employeeName||row.employeeCode} từ tháng hiện tại?`))return;
   try{await fetchJson(`/api/proxy/accounting/social-insurance/${encodeURIComponent(id)}`,{method:"DELETE"},90000);await loadSocialInsurance();if(state.payroll?.month===localMonthForInput())await loadPayroll(true);}catch(error){alert(error.message||"Không thể ngừng khai báo BHXH.");}
 }
 
