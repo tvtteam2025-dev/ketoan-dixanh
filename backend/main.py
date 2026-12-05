@@ -6123,13 +6123,40 @@ def rounded_payroll_overtime_minutes(raw_value: Any) -> int:
     return (hours + 1) * 60
 
 
-def payroll_clock_minutes(raw_value: Any) -> int | None:
+def parse_payroll_shift_datetime(raw_value: Any) -> datetime | None:
     if isinstance(raw_value, datetime):
-        return raw_value.hour * 60 + raw_value.minute + round(raw_value.second / 60)
+        if raw_value.tzinfo is not None:
+            vietnam_timezone = timezone(timedelta(hours=7))
+            return raw_value.astimezone(vietnam_timezone).replace(tzinfo=None)
+        return raw_value
+    text = str(raw_value or "").strip()
+    if not text:
+        return None
+    for fmt in (
+        "%d/%m/%Y %H:%M:%S",
+        "%d/%m/%Y %H:%M",
+        "%d/%m/%Y %I:%M:%S %p",
+        "%d/%m/%Y %I:%M %p",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+    ):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return parse_existing_datetime(text)
+
+
+def payroll_clock_minutes(raw_value: Any) -> int | None:
+    parsed_dt = parse_payroll_shift_datetime(raw_value)
+    if parsed_dt is not None:
+        return parsed_dt.hour * 60 + parsed_dt.minute + round(parsed_dt.second / 60)
     if isinstance(raw_value, datetime_time):
         return raw_value.hour * 60 + raw_value.minute + round(raw_value.second / 60)
     text = str(raw_value or "").strip()
-    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", text)
+    match = re.search(r"(?:^|\s|T)(\d{1,2}):(\d{2})(?::(\d{2}))?$", text)
     if not match:
         return None
     hour, minute, second = int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
@@ -6139,6 +6166,13 @@ def payroll_clock_minutes(raw_value: Any) -> int | None:
 
 
 def cargo_shift_minutes(shift_start: Any, shift_end: Any) -> int:
+    start_dt = parse_payroll_shift_datetime(shift_start)
+    end_dt = parse_payroll_shift_datetime(shift_end)
+    if start_dt is not None and end_dt is not None:
+        diff_minutes = round((end_dt - start_dt).total_seconds() / 60)
+        if diff_minutes < 0:
+            diff_minutes += 24 * 60
+        return max(0, diff_minutes)
     start_minutes = payroll_clock_minutes(shift_start)
     end_minutes = payroll_clock_minutes(shift_end)
     if start_minutes is None or end_minutes is None:
@@ -6457,11 +6491,15 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
         work_days = sum(1 for day in range(1, day_count + 1) if (overrides.get(f"{code}:{day}") or events.get(f"{code}:{day}") or "KL") == "X")
         recorded_overtime_minutes = 0
         overtime_minutes = 0
+        driver_standard_work_hours: float = 9.0
         if view_type == "cargo":
+            seen_std_hours: list[float] = []
             for day in range(1, day_count + 1):
                 key = f"{code}:{day}"
                 if (overrides.get(key) or events.get(key) or "KL") == "X":
                     overtime_source = overtime_events.get(key) or {}
+                    if overtime_source:
+                        seen_std_hours.append(cargo_standard_work_hours(overtime_source.get("soGioLamChuan")))
                     recorded_daily_overtime_minutes = cargo_overtime_before_lunch_from_clock_minutes(
                         overtime_source.get("gioBatDau"), overtime_source.get("gioKetThuc"),
                         overtime_source.get("soGioLamChuan"),
@@ -6472,6 +6510,8 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
                     )
                     recorded_overtime_minutes += recorded_daily_overtime_minutes
                     overtime_minutes += daily_overtime_minutes
+            if seen_std_hours:
+                driver_standard_work_hours = seen_std_hours[-1]
         base_salary = round(float(salary.get("baseSalary") or 0))
         fixed_total_allowance = sum(item["amount"] for item in allowances)
         electric_work_days = sum(1 for day in range(1, day_count + 1) if f"{code}:{day}" in electric_workday_keys)
@@ -6512,15 +6552,16 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
         travel_revenue_bonus = round(travel_revenue * TRAVEL_REVENUE_BONUS_RATE) if view_type == "travel" else 0
         deductions = deductions_by_driver.get(code, [])
         total_deduction = sum(item["amount"] for item in deductions)
+        paid_work_days = min(work_days, required_days) if view_type == "cargo" else work_days
         regular_workday_salary = (
-            round((base_salary + fixed_total_allowance) / required_days * work_days) + electric_charging_allowance
+            round((base_salary + fixed_total_allowance) / required_days * paid_work_days) + electric_charging_allowance
             if required_days > 0
             else 0
         )
         gross_salary = (
             regular_workday_salary + attendance_bonus + holiday_bonus + travel_revenue_bonus
             if view_type == "travel"
-            else base_salary + total_allowance + overtime_pay + extra_workday_bonus + attendance_bonus + holiday_bonus
+            else regular_workday_salary + overtime_pay + extra_workday_bonus + attendance_bonus + holiday_bonus
         )
         # Fuel overuse is a separate charge collected from the driver, so it
         # reduces the amount actually paid without being merged into the
@@ -6530,7 +6571,7 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
         payroll_note = str((payroll_notes.get(code) or {}).get("note") or "").strip()
         if not payroll_note:
             payroll_note = next((str(item.get("note") or "").strip() for item in deductions if normalize_text(item.get("type")) == "khac" and str(item.get("note") or "").strip()), "")
-        output_rows.append({**driver, "position": position, "requiredDays": required_days, "workDays": work_days, "attendanceCreditedDays": attendance_credited_days, "baseSalary": base_salary, "allowances": allowances, "totalAllowance": total_allowance, "regularWorkdaySalary": regular_workday_salary, "lunchBreakHours": lunch_break_hours, "recordedOvertimeMinutes": recorded_overtime_minutes, "overtimeMinutes": overtime_minutes, "overtimePay": overtime_pay, "remainingLeaveDays": remaining_leave_days, "extraWorkdayBonus": extra_workday_bonus, "attendanceBonusRate": attendance_bonus_rate_value, "attendanceBonus": attendance_bonus, "holidayWorkDays": holiday_work_days, "holidayBonusPerDay": holiday_bonus_per_day, "holidayBonus": holiday_bonus, "holidayDates": [item["date"] for item in holiday_details], "holidayDetails": holiday_details, "travelRevenue": travel_revenue, "travelRevenueBonus": travel_revenue_bonus, "fuelSavingBonus": fuel_saving_bonus, "fuelOveruseCharge": fuel_overuse_charge, "deductions": deductions, "totalDeduction": total_deduction, "grossSalary": gross_salary, "totalSalary": net_salary, "bankName": str(salary.get("bankName") or ""), "accountNumber": str(salary.get("accountNumber") or ""), "accountHolder": str(salary.get("accountHolder") or ""), "salaryEffectiveMonth": str(salary.get("effectiveMonth") or ""), "salaryDeclared": bool(salary), "payrollNote": payroll_note})
+        output_rows.append({**driver, "position": position, "requiredDays": required_days, "workDays": work_days, "attendanceCreditedDays": attendance_credited_days, "baseSalary": base_salary, "allowances": allowances, "totalAllowance": total_allowance, "regularWorkdaySalary": regular_workday_salary, "standardWorkHours": driver_standard_work_hours, "lunchBreakHours": lunch_break_hours, "recordedOvertimeMinutes": recorded_overtime_minutes, "overtimeMinutes": overtime_minutes, "overtimePay": overtime_pay, "remainingLeaveDays": remaining_leave_days, "extraWorkdayBonus": extra_workday_bonus, "attendanceBonusRate": attendance_bonus_rate_value, "attendanceBonus": attendance_bonus, "holidayWorkDays": holiday_work_days, "holidayBonusPerDay": holiday_bonus_per_day, "holidayBonus": holiday_bonus, "holidayDates": [item["date"] for item in holiday_details], "holidayDetails": holiday_details, "travelRevenue": travel_revenue, "travelRevenueBonus": travel_revenue_bonus, "fuelSavingBonus": fuel_saving_bonus, "fuelOveruseCharge": fuel_overuse_charge, "deductions": deductions, "totalDeduction": total_deduction, "grossSalary": gross_salary, "totalSalary": net_salary, "bankName": str(salary.get("bankName") or ""), "accountNumber": str(salary.get("accountNumber") or ""), "accountHolder": str(salary.get("accountHolder") or ""), "salaryEffectiveMonth": str(salary.get("effectiveMonth") or ""), "salaryDeclared": bool(salary), "payrollNote": payroll_note})
     deduction_types = order_deduction_types([str(item.get("type") or "Khoản trừ").strip() or "Khoản trừ" for row in output_rows for item in (row.get("deductions") or [])])
     return {"month": month, "viewType": view_type, "dayCount": day_count, "requiredDays": required_days, "bonusAmount": bonus_amount, "holidays": list(holidays_by_date.values()), "holidayBonusTotal": sum(row.get("holidayBonus", 0) for row in output_rows), "extraWorkdayBonusTotal": sum(row.get("extraWorkdayBonus", 0) for row in output_rows), "travelRevenueTotal": sum(row.get("travelRevenue", 0) for row in output_rows), "travelRevenueBonusRate": round(TRAVEL_REVENUE_BONUS_RATE * 100) if view_type == "travel" else 0, "travelRevenueBonusTotal": sum(row.get("travelRevenueBonus", 0) for row in output_rows), "fuelSavingBonusTotal": sum(row.get("fuelSavingBonus", 0) for row in output_rows), "fuelOveruseChargeTotal": sum(row.get("fuelOveruseCharge", 0) for row in output_rows), "deductionTotal": sum(row.get("totalDeduction", 0) for row in output_rows), "deductionTypes": deduction_types, "overtimeRate": 30_000 if view_type == "cargo" else 0, "rows": output_rows, "locked": False, "lockedBy": "", "lockedAt": "", "fetchedAt": now_iso()}
 
@@ -7001,8 +7042,10 @@ def _build_driver_payslip_workbook(
     for allowance in merge_allowances(driver.get("allowances") or []):
         metric(f"Phụ cấp: {str(allowance.get('type') or 'Khác')}", allowance.get("amount", 0))
     metric("Tổng phụ cấp", driver.get("totalAllowance", 0))
-    if not is_cargo:
-        metric("Lương cơ bản theo ngày công thường", driver.get("regularWorkdaySalary", 0))
+    metric(
+        "Lương theo ngày công thực tế" if is_cargo else "Lương cơ bản theo ngày công thường",
+        driver.get("regularWorkdaySalary", 0),
+    )
     if is_cargo:
         metric("Giờ nghỉ trưa mỗi ngày", driver.get("lunchBreakHours", 0), "giờ")
         metric("Giờ tăng ca", round(float(driver.get("overtimeMinutes") or 0) / 60, 2), "giờ")
@@ -7044,6 +7087,7 @@ def _build_driver_payslip_workbook(
         else "Thưởng ngày lễ = ((Lương cơ bản + Tổng phụ cấp) / Công chuẩn) × 3 × Số ngày lễ đi làm. "
     )
     if is_cargo:
+        formula_note += "Lương theo ngày công thực tế = ((Lương cơ bản + Phụ cấp) / Công chuẩn) × min(Công thực tế, Công chuẩn). "
         formula_note += "Thưởng đủ công: Nhân Viên Áp Tải 500.000 VNĐ, các chức vụ Xe Hàng khác 1.000.000 VNĐ. "
         formula_note += "Giờ tăng ca tính lương mỗi ngày = tối đa(Giờ kết thúc - Giờ bắt đầu - soGioLamChuan của ca - Giờ nghỉ trưa, 0), sau đó làm tròn theo quy định; nếu soGioLamChuan trống hoặc không hợp lệ thì dùng 9 giờ. "
         formula_note += "Thưởng ngày công tăng ca = ((Lương cơ bản + Phụ cấp) / Công chuẩn) × 1,5 × Số ngày còn phép. "
@@ -7405,10 +7449,8 @@ def export_accounting_payroll(request: Request, month: str = "", viewType: str =
             if deduction_type not in deduction_types:
                 deduction_types.append(deduction_type)
     deduction_types = order_deduction_types(deduction_types)
-    headers = ["STT", "Mã NV", "Họ và tên", "Loại xe", "Công chuẩn", "Công thực tế", "Lương cơ bản", *allowance_types, "Tổng phụ cấp"]
-    if viewType == "travel":
-        headers += ["Lương cơ bản theo ngày công thường"]
-    else:
+    headers = ["STT", "Mã NV", "Họ và tên", "Loại xe", "Công chuẩn", "Công thực tế", "Lương cơ bản", *allowance_types, "Tổng phụ cấp", "Lương cơ bản theo ngày công thường"]
+    if viewType == "cargo":
         headers += ["Giờ chuẩn/ngày", "Số giờ tăng ca", "Giờ nghỉ trưa/ngày"]
     headers += [*deduction_types, "Tổng khoản trừ"]
     if viewType == "cargo":
@@ -7444,12 +7486,11 @@ def export_accounting_payroll(request: Request, month: str = "", viewType: str =
         for item in row.get("deductions") or []:
             deduction_type = str(item.get("type") or "Khoản trừ").strip() or "Khoản trừ"
             deduction_by_type[deduction_type] = deduction_by_type.get(deduction_type, 0) + round(float(item.get("amount") or 0))
-        values += [row["totalAllowance"]]
-        if viewType == "travel":
-            regular_workday_salary = round(float(row.get("regularWorkdaySalary") or 0))
-            values += [regular_workday_salary]
-        else:
-            values += [9, row.get("recordedOvertimeMinutes", 0) / 1440, row.get("lunchBreakHours", 0)]
+        values += [row["totalAllowance"], round(float(row.get("regularWorkdaySalary") or 0))]
+        if viewType == "cargo":
+            std_hours = row.get("standardWorkHours", 9)
+            std_hours_display = int(std_hours) if float(std_hours).is_integer() else std_hours
+            values += [std_hours_display, row.get("recordedOvertimeMinutes", 0) / 1440, row.get("lunchBreakHours", 0)]
         values += [deduction_by_type.get(deduction_type, 0) for deduction_type in deduction_types]
         values += [row.get("totalDeduction", 0)]
         deduction_notes = []
@@ -7498,10 +7539,8 @@ def export_accounting_payroll(request: Request, month: str = "", viewType: str =
                 elif header in {"Giờ chuẩn/ngày", "Giờ nghỉ trưa/ngày"}:
                     cell.number_format = 'General'
         sheet.row_dimensions[index + 3].height = 24
-    widths = [6, 12, 25, 12, 12, 16] + [20] * len(allowance_types) + [16]
-    if viewType == "travel":
-        widths += [24]
-    else:
+    widths = [6, 12, 25, 14, 12, 12, 16] + [20] * len(allowance_types) + [16, 24]
+    if viewType == "cargo":
         widths += [16, 17, 18]
     widths += [20] * len(deduction_types) + [16]
     widths += [14, 16, 22, 24] if viewType == "cargo" else []
@@ -7703,8 +7742,11 @@ def export_accounting_attendance(request: Request, month: str = "", viewType: st
         overtime_sheet.row_dimensions[1].height = 28
 
         def clock_value(raw_value: Any) -> Any:
+            parsed_dt = parse_payroll_shift_datetime(raw_value)
+            if parsed_dt is not None:
+                return parsed_dt.time().replace(second=0, microsecond=0)
             text = str(raw_value or "").strip()
-            match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", text)
+            match = re.search(r"(?:^|\s|T)(\d{1,2}):(\d{2})(?::\d{2})?$", text)
             if not match:
                 return text
             return datetime(2000, 1, 1, int(match.group(1)), int(match.group(2))).time()
