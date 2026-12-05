@@ -6348,6 +6348,8 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
     }
 
     drivers: dict[str, dict[str, Any]] = {}
+    driver_working_vehicle_types: dict[str, list[tuple[int, str, str]]] = {}
+    driver_any_vehicle_types: dict[str, list[tuple[int, str, str]]] = {}
     events: dict[str, str] = {}
     overtime_events: dict[str, dict[str, Any]] = {}
     holiday_bonus_eligible_keys: set[str] = set()
@@ -6368,10 +6370,11 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
             continue
         code = code_match.group(1).upper()
         name = re.sub(r"\s*-\s*[A-Za-z]{2}\d+\s*$", "", driver_text).strip() or code
+        raw_vehicle_type = str(source.get("loai_xe") or source.get("loaiXe") or "").strip()
         drivers[code] = {
             "employeeCode": code,
             "employeeName": name,
-            "vehicleType": str(source.get("loai_xe") or source.get("loaiXe") or "").strip(),
+            "vehicleType": raw_vehicle_type,
         }
         key = f"{code}:{event_date.day}"
         status = normalize_text(source.get("trangThaiLenXuongCa"))
@@ -6389,8 +6392,23 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
             if cargo_mark == "X" or key not in events:
                 events[key] = cargo_mark
             shift_mark = cargo_mark
-        if shift_mark == "X" and normalize_text(source.get("loai_xe") or source.get("loaiXe")) == "xe dien":
+        if raw_vehicle_type:
+            vt_norm = normalize_text(raw_vehicle_type)
+            driver_any_vehicle_types.setdefault(code, []).append((event_date.day, vt_norm, raw_vehicle_type))
+            if shift_mark == "X":
+                driver_working_vehicle_types.setdefault(code, []).append((event_date.day, vt_norm, raw_vehicle_type))
+        if shift_mark == "X" and normalize_text(raw_vehicle_type) == "xe dien":
             electric_workday_keys.add(key)
+
+    for code, driver_info in drivers.items():
+        vt_entries = driver_working_vehicle_types.get(code) or driver_any_vehicle_types.get(code) or []
+        ordered_labels: list[str] = []
+        seen_norms: set[str] = set()
+        for _, vt_norm, vt_label in sorted(vt_entries, key=lambda item: item[0]):
+            if vt_norm and vt_norm not in seen_norms:
+                seen_norms.add(vt_norm)
+                ordered_labels.append(vt_label)
+        driver_info["vehicleType"] = " / ".join(ordered_labels)
 
     overrides: dict[str, str] = {}
     for source in override_sources:
@@ -7539,7 +7557,7 @@ def export_accounting_payroll(request: Request, month: str = "", viewType: str =
                 elif header in {"Giờ chuẩn/ngày", "Giờ nghỉ trưa/ngày"}:
                     cell.number_format = 'General'
         sheet.row_dimensions[index + 3].height = 24
-    widths = [6, 12, 25, 14, 12, 12, 16] + [20] * len(allowance_types) + [16, 24]
+    widths = [6, 12, 25, 18, 12, 12, 16] + [20] * len(allowance_types) + [16, 24]
     if viewType == "cargo":
         widths += [16, 17, 18]
     widths += [20] * len(deduction_types) + [16]
