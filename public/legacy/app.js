@@ -625,13 +625,21 @@ const els = {
   detailsCloseButton: document.querySelector("#detailsCloseButton"),
 };
 
+const _normalizeCache = new Map();
 function normalize(value) {
-  return String(value || "")
+  if (!value) return "";
+  const raw = String(value);
+  const hit = _normalizeCache.get(raw);
+  if (hit !== undefined) return hit;
+  const out = raw
     .trim()
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d");
+  if (_normalizeCache.size > 25000) _normalizeCache.clear();
+  _normalizeCache.set(raw, out);
+  return out;
 }
 
 const searchableSelectControls = new WeakMap();
@@ -1559,7 +1567,7 @@ function switchView(view) {
   if (view === "socialInsurance") loadSocialInsurance();
   if (view === "cskhShiftReports") syncCskhShiftForm();
   if (view === "incidentReports") renderIncidentReports();
-  if (state.currentUser) loadData(state.activeView, false);
+  if (state.currentUser && !_bootstrappingSession) loadData(state.activeView, false);
 }
 
 async function fetchJson(url, options = {}, timeoutMs = 30000) {
@@ -3758,34 +3766,47 @@ async function revokeIncidentPayrollDeduction(button) {
   }
 }
 
-function renderAll() {
-  renderDashboard();
-  renderCustomers();
-  renderContracts();
-  renderContractPricing();
-  renderVouchers();
-  renderPromotions();
-  renderOrders();
-  renderInvoiceOrders();
-  renderDebtOrders();
-  renderCommissionOrders();
-  renderOrderFeedback();
-  renderCskhShiftReports();
-  renderVehicles();
-  renderFranchiseVehicles();
-  renderPermissions();
-  renderSystemCatalogs();
-  renderSystemLogs();
-  renderIncidentReports();
-  renderDriverSalaries();
-  renderDriverAreas();
-  renderFuelRecords();
-  renderFuelPrices();
-  renderFuelStandard();
-  renderCarWash();
-  renderOrderOptions();
+const viewRenderers = {
+  dashboard: () => renderDashboard(),
+  customers: () => renderCustomers(),
+  contracts: () => renderContracts(),
+  contractPricing: () => renderContractPricing(),
+  vouchers: () => renderVouchers(),
+  promotions: () => renderPromotions(),
+  orders: () => {
+    renderOrders();
+    if (canOperateOrders()) renderOrderOptions();
+  },
+  invoiceOrders: () => renderInvoiceOrders(),
+  debtOrders: () => renderDebtOrders(),
+  commissionOrders: () => renderCommissionOrders(),
+  orderFeedback: () => renderOrderFeedback(),
+  cskhShiftReports: () => renderCskhShiftReports(),
+  vehicles: () => renderVehicles(),
+  franchiseVehicles: () => renderFranchiseVehicles(),
+  permissions: () => renderPermissions(),
+  systemCatalogs: () => renderSystemCatalogs(),
+  systemLogs: () => renderSystemLogs(),
+  incidentReports: () => renderIncidentReports(),
+  driverSalaries: () => renderDriverSalaries(),
+  driverAreas: () => renderDriverAreas(),
+  fuel: () => renderFuelRecords(),
+  fuelPrices: () => renderFuelPrices(),
+  fuelStandard: () => renderFuelStandard(),
+  carWash: () => renderCarWash(),
+  calendar: () => renderCalendar(),
+  reports: () => updateReportControls(),
+};
+
+function renderActiveView(view = state.activeView) {
   applyPermissions();
-  if (document.querySelector("#calendarView")?.classList.contains("active")) renderCalendar();
+  const target = state.activeView || view;
+  const renderer = viewRenderers[target];
+  if (renderer) renderer();
+}
+
+function renderAll() {
+  renderActiveView(state.activeView);
 }
 
 function salaryNumber(value) { return Math.max(0, parseMoney(value)); }
@@ -5524,12 +5545,25 @@ const dataSourceDefinitions = {
 
 const loadDataPromises = new Map();
 
+const unsupportedAccountingSources = new Set([
+  "systemCatalogs",
+  "vouchers",
+  "promotions",
+  "orderFeedback",
+  "cskhShiftReports",
+  "calendarVehicleOrder",
+  "contractPricing",
+  "reopenRequests",
+  "systemLogs",
+]);
+
+let _bootstrappingSession = false;
+
 function allowedSourceKeys(view) {
-  return (viewDataSources[view] || viewDataSources.dashboard).filter((key) => {
+  return (viewDataSources[view] || viewDataSources.orders).filter((key) => {
+    if (unsupportedAccountingSources.has(key)) return false;
     if (key === "invoiceGroupCandidates") return can("create_invoice_groups");
     if (key === "users") return can("manage_users");
-    if (key === "reopenRequests") return can("approve_reopen") || can("request_reopen");
-    if (key === "systemLogs") return state.currentUser?.role === "admin";
     return true;
   });
 }
@@ -5548,7 +5582,13 @@ async function loadDataOnce(view = state.activeView, force = true) {
       state.permissions = me.permissions || { views: [], actions: [] };
       state.roles = me.roles || {};
       showApp();
-      applyPermissions();
+      _bootstrappingSession = true;
+      try {
+        applyPermissions();
+      } finally {
+        _bootstrappingSession = false;
+      }
+      view = state.activeView;
     }
     const keys = allowedSourceKeys(view).filter((key) => force || !state.loadedSources.has(key));
     if (!keys.length) {

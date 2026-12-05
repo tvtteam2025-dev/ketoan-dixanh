@@ -539,13 +539,6 @@
                 </div>
               </div>
             </dialog>
-            <dialog id="incidentDetailsDialog" class="incident-details-dialog">
-              <div class="dialog-panel incident-details-panel">
-                <div class="panel-title"><h2 id="incidentDetailsTitle">Chi tiết biên bản</h2><button id="incidentDetailsCloseButton" class="secondary incident-details-close" type="button" aria-label="Đóng">×</button></div>
-                <div id="incidentDetailsBody" class="incident-detail-grid"></div>
-                <div class="form-actions"><button id="incidentDetailsFooterCloseButton" class="secondary" type="button">Đóng</button></div>
-              </div>
-            </dialog>
           </div>
         </section>
 
@@ -960,6 +953,13 @@
                 <div class="incident-deadline-note">Thời hạn được tính tự động: 24 giờ; biên bản lập Chủ nhật là 48 giờ; “Sự cố va chạm” là 30 ngày. Có thể chỉnh lại trước khi tạo.</div>
                 <div class="form-actions"><button id="incidentReportSubmitButton" type="submit">Tạo biên bản</button><button id="incidentReportCancelButton" class="secondary" type="button">Hủy</button><span id="incidentReportStatus" class="form-status"></span></div>
               </form>
+            </dialog>
+            <dialog id="incidentDetailsDialog" class="incident-details-dialog">
+              <div class="dialog-panel incident-details-panel">
+                <div class="panel-title"><h2 id="incidentDetailsTitle">Chi tiết biên bản</h2><button id="incidentDetailsCloseButton" class="secondary incident-details-close" type="button" aria-label="Đóng">×</button></div>
+                <div id="incidentDetailsBody" class="incident-detail-grid"></div>
+                <div class="form-actions"><button id="incidentDetailsFooterCloseButton" class="secondary" type="button">Đóng</button></div>
+              </div>
             </dialog>
             <section class="panel incident-report-list">
               <div class="panel-title"><div><h2>Theo dõi biên bản</h2><p class="muted">Luồng xử lý: ghi nhận → Điều hành xử lý → Nhân sự xử lý và trình ký.</p></div><button id="openIncidentReportDialogButton" type="button">LẬP BIÊN BẢN MỚI</button></div>
@@ -2020,6 +2020,6 @@
       </form>
     </dialog>
 
-  <script src="/legacy/app.js?v=payroll-vehicle-type-20261205" type="module"></script>
+  <script src="/legacy/app.js?v=perf-opt-20261205" type="module"></script>
   </body>
 </html>

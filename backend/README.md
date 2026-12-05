@@ -19,6 +19,3 @@
 
 Không commit `.env`, service account, file backup hoặc dữ liệu vận hành lên repository.
 
-## Tính tăng ca Xe Hàng
-
-Giờ tăng ca tính lương mỗi ngày bằng thời gian từ lúc bắt đầu đến lúc kết thúc ca, trừ 10 giờ công chuẩn và giờ nghỉ trưa đã khai báo. Kết quả được làm tròn theo quy định trong `main.py`.

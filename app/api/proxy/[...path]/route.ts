@@ -10,10 +10,13 @@ async function proxy(request:Request,context:{params:Promise<{path:string[]}>}){
   try{
     const upstream=await fetch(target,{method:request.method,headers,body:["GET","HEAD"].includes(request.method)?undefined:await request.arrayBuffer(),cache:"no-store"});
     const responseHeaders=new Headers();for(const name of ["content-type","content-disposition","cache-control"]){const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value)}
-    const body=await upstream.arrayBuffer();
-    if(route==="api/login"&&upstream.ok){try{const payload=JSON.parse(new TextDecoder().decode(body));if(payload.token)responseHeaders.append("set-cookie",`accounting_token=${encodeURIComponent(payload.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`)}catch{}}
+    if(route==="api/login"&&upstream.ok){
+      const body=await upstream.arrayBuffer();
+      try{const payload=JSON.parse(new TextDecoder().decode(body));if(payload.token)responseHeaders.append("set-cookie",`accounting_token=${encodeURIComponent(payload.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`)}catch{}
+      return new Response(body,{status:upstream.status,headers:responseHeaders});
+    }
     if(route==="api/logout")responseHeaders.append("set-cookie","accounting_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
-    return new Response(body,{status:upstream.status,headers:responseHeaders});
+    return new Response(upstream.body,{status:upstream.status,headers:responseHeaders});
   }catch{return Response.json({detail:"Không thể kết nối máy chủ dữ liệu Đi Xanh."},{status:502})}
 }
 export const GET=proxy;export const POST=proxy;export const PUT=proxy;export const DELETE=proxy;
