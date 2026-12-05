@@ -5440,7 +5440,7 @@ async function manageSocialInsuranceClick(event) {
   const button=event.target.closest("button[data-action]"),id=button?.dataset?.id;if(!id)return;
   const row=(state.socialInsurance?.rows||[]).find(item=>String(item.id)===String(id));if(!row)return;
   if(button.dataset.action==="edit-social-insurance"){openSocialInsuranceDialog(row);return;}
-  if(!confirm(`Ngừng tự động trừ BHXH của ${row.employeeName||row.employeeCode} từ tháng hiện tại?`))return;
+  if(!confirm(`Ngừng tự động trừ BHXH của ${row.employeeName||row.employeeCode} trên các bảng lương chưa chốt?`))return;
   try{await fetchJson(`/api/proxy/accounting/social-insurance/${encodeURIComponent(id)}`,{method:"DELETE"},90000);await loadSocialInsurance();if(state.payroll?.month===localMonthForInput())await loadPayroll(true);}catch(error){alert(error.message||"Không thể ngừng khai báo BHXH.");}
 }
 
