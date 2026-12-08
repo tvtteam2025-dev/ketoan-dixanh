@@ -6640,7 +6640,7 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
         electric_charging_bonus = round(500_000 / required_days * electric_work_days) if required_days > 0 else 0
         overtime_pay = round(overtime_minutes / 60 * 30_000) if view_type == "cargo" else 0
         remaining_leave_days, extra_workday_bonus = cargo_extra_workday_bonus(
-            effective_work_days,
+            work_days,
             required_days,
             base_salary,
             fixed_total_allowance,
@@ -6671,7 +6671,9 @@ def accounting_payroll_rows(month: str, view_type: str) -> dict[str, Any]:
         travel_revenue_bonus = round(travel_revenue * TRAVEL_REVENUE_BONUS_RATE) if view_type == "travel" else 0
         deductions = deductions_by_driver.get(code, [])
         total_deduction = sum(item["amount"] for item in deductions)
-        paid_work_days = min(float(effective_work_days), float(required_days)) if view_type == "cargo" else float(effective_work_days)
+        # Ngày công chuyên cần chỉ dùng để xét nhận Thưởng đủ công (attendance_bonus),
+        # không tính vào lương ngày công chuẩn hay ngày công tăng ca Xe Hàng.
+        paid_work_days = min(float(work_days), float(required_days)) if view_type == "cargo" else float(work_days)
         regular_workday_salary = (
             round((base_salary + fixed_total_allowance) / required_days * paid_work_days)
             if required_days > 0
@@ -7387,7 +7389,7 @@ def _build_driver_payslip_workbook(
         diligence_val,
         "ngày",
     )
-    metric("Tổng ngày công tính lương", _clean_workday_number(driver.get("effectiveWorkDays", driver.get("workDays", 0))), "ngày")
+    metric("Tổng công xét thưởng đủ công", _clean_workday_number(driver.get("effectiveWorkDays", driver.get("workDays", 0))), "ngày")
     metric("Số ngày lễ đi làm", driver.get("holidayWorkDays", 0), "ngày")
 
     section("THU NHẬP")
@@ -7441,11 +7443,11 @@ def _build_driver_payslip_workbook(
         else "Thưởng ngày lễ = ((Lương cơ bản + Tổng phụ cấp) / Công chuẩn) × 3 × Số ngày lễ đi làm. "
     )
     if is_cargo:
-        formula_note += "Lương theo ngày công thực tế = ((Lương cơ bản + Phụ cấp) / Công chuẩn) × min(Công thực tế, Công chuẩn). "
+        formula_note += "Lương theo ngày công thực tế = ((Lương cơ bản + Phụ cấp) / Công chuẩn) × min(Công thực tế, Công chuẩn). Ngày công chuyên cần chỉ cộng để xét nhận Thưởng đủ công, không tính vào Lương ngày công thực tế. "
         formula_note += "Thưởng đủ công: Nhân Viên Áp Tải 500.000 VNĐ, các chức vụ Xe Hàng khác 1.000.000 VNĐ. "
         formula_note += "Giờ tăng ca tính lương mỗi ngày = tối đa(Giờ kết thúc - Giờ bắt đầu - soGioLamChuan của ca - Giờ nghỉ trưa, 0), sau đó làm tròn theo quy định; nếu soGioLamChuan trống hoặc không hợp lệ thì dùng 9 giờ. "
         formula_note += "Thưởng ngày công tăng ca = ((Lương cơ bản + Phụ cấp) / Công chuẩn) × 1,5 × Số ngày còn phép. "
-    formula_note += "Thực nhận = Lương gộp - Tổng khoản trừ." if is_cargo else "Thưởng đủ công khi Công thực tế + Số ngày lễ đã khai báo ≥ Công chuẩn. Phụ cấp sạc điện là khoản thưởng riêng theo số ngày chạy xe điện (không cộng vào Tổng phụ cấp lương). Thực nhận = Lương cơ bản theo ngày công thường - Tổng khoản trừ + Thưởng đủ công + Thưởng ngày lễ + Phụ cấp sạc điện + Thưởng doanh thu 10% + Thưởng tiết kiệm xăng - Thu vượt định mức."
+    formula_note += "Thực nhận = Lương gộp - Tổng khoản trừ." if is_cargo else "Thưởng đủ công khi (Công thực tế + Công chuyên cần + Số ngày lễ đã khai báo) ≥ Công chuẩn (Công chuyên cần không tính vào Lương ngày công thường). Phụ cấp sạc điện là khoản thưởng riêng theo số ngày chạy xe điện (không cộng vào Tổng phụ cấp lương). Thực nhận = Lương cơ bản theo ngày công thường - Tổng khoản trừ + Thưởng đủ công + Thưởng ngày lễ + Phụ cấp sạc điện + Thưởng doanh thu 10% + Thưởng tiết kiệm xăng - Thu vượt định mức."
     summary.cell(current_row, 1, formula_note)
     summary.cell(current_row, 1).font = Font(name="Arial", size=10, italic=True, color=muted)
     summary.cell(current_row, 1).alignment = Alignment(wrap_text=True)
@@ -7803,7 +7805,7 @@ def export_accounting_payroll(request: Request, month: str = "", viewType: str =
             if deduction_type not in deduction_types:
                 deduction_types.append(deduction_type)
     deduction_types = order_deduction_types(deduction_types)
-    headers = ["STT", "Mã NV", "Họ và tên", "Loại xe", "Công chuẩn", "Công thực tế", "Công chuyên cần", "Tổng công", "Lương cơ bản", *allowance_types, "Tổng phụ cấp", "Lương cơ bản theo ngày công thường"]
+    headers = ["STT", "Mã NV", "Họ và tên", "Loại xe", "Công chuẩn", "Công thực tế", "Công chuyên cần", "Công xét chuyên cần", "Lương cơ bản", *allowance_types, "Tổng phụ cấp", "Lương cơ bản theo ngày công thường"]
     if viewType == "cargo":
         headers += ["Giờ chuẩn/ngày", "Số giờ tăng ca", "Giờ nghỉ trưa/ngày"]
     headers += [*deduction_types, "Tổng khoản trừ"]
@@ -7894,10 +7896,10 @@ def export_accounting_payroll(request: Request, month: str = "", viewType: str =
                     cell.number_format = '#,##0'
                 elif header in {"Số giờ tăng ca", "Giờ tăng ca tính lương"}:
                     cell.number_format = '[h]:mm'
-                elif header in {"Giờ chuẩn/ngày", "Giờ nghỉ trưa/ngày", "Công chuyên cần", "Tổng công"}:
+                elif header in {"Giờ chuẩn/ngày", "Giờ nghỉ trưa/ngày", "Công chuyên cần", "Công xét chuyên cần"}:
                     cell.number_format = 'General'
         sheet.row_dimensions[index + 3].height = 24
-    widths = [6, 12, 25, 18, 12, 12, 15, 12, 16] + [20] * len(allowance_types) + [16, 24]
+    widths = [6, 12, 25, 18, 12, 12, 15, 18, 16] + [20] * len(allowance_types) + [16, 24]
     if viewType == "cargo":
         widths += [16, 17, 18]
     widths += [20] * len(deduction_types) + [16]

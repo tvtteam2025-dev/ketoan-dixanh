@@ -694,7 +694,7 @@
             <div class="panel-title payroll-title">
               <div>
                 <h2>Ngày công chuyên cần</h2>
-                <p>Khai báo bổ sung ngày công chuyên cần theo tháng cho tài xế Travel và Xe Hàng để cộng vào tổng ngày công tính lương và xét thưởng đủ công.</p>
+                <p>Khai báo bổ sung ngày công chuyên cần theo tháng cho tài xế Travel và Xe Hàng để xét nhận khoản Thưởng đủ công (không tính vào lương ngày công chuẩn).</p>
               </div>
               <div class="payroll-controls">
                 <label>Nhóm tài xế <select id="diligenceFilterViewType"><option value="">Tất cả nhóm</option><option value="travel">Lái xe Travel</option><option value="cargo">Xe Hàng</option></select></label>
@@ -716,7 +716,7 @@
                     <th>Công chuẩn</th>
                     <th>Công thực tế</th>
                     <th>Công chuyên cần (+)</th>
-                    <th>Tổng công tính lương</th>
+                    <th>Công xét chuyên cần</th>
                     <th>Ghi chú / Lý do</th>
                     <th>Người khai báo</th>
                     <th>Thao tác</th>
@@ -735,7 +735,7 @@
             <div class="salary-dialog-title">
               <div>
                 <h2 id="diligenceDialogTitle">Khai báo ngày công chuyên cần</h2>
-                <p>Số ngày công khai báo thêm sẽ được cộng trực tiếp vào tổng ngày công tính lương và xét thưởng đủ công của tháng.</p>
+                <p>Số ngày công khai báo thêm chỉ dùng để xét nhận khoản Thưởng đủ công của tháng (không cộng vào lương ngày công chuẩn).</p>
               </div>
               <button class="secondary small" id="closeDiligenceDialog" type="button">Đóng</button>
             </div>
@@ -2090,6 +2090,6 @@
       </form>
     </dialog>
 
-  <script src="/legacy/app.js?v=diligence-days-20261208" type="module"></script>
+  <script src="/legacy/app.js?v=diligence-bonus-only-20261208" type="module"></script>
   </body>
 </html>
