@@ -56,6 +56,7 @@
             <div class="nav-group-items">
               <button class="nav-item" data-view="driverSalaries" type="button">Khai báo bảng lương</button>
               <button class="nav-item" data-view="attendance" type="button">Chấm Công Lái Xe</button>
+              <button class="nav-item" data-view="diligenceDays" type="button">Ngày công chuyên cần</button>
               <button class="nav-item" data-view="payroll" type="button">Bảng lương lái xe</button>
               <button class="nav-item" data-view="closedPayroll" type="button">Bảng lương đã chốt</button>
               <button class="nav-item" data-view="payrollDeductions" type="button">Quản lý khoản trừ</button>
@@ -687,6 +688,75 @@
             <div class="table-wrap"><table><thead><tr><th>STT</th><th>Nhân viên</th><th>Phạm vi</th><th>Tháng bắt đầu</th><th>Mức trừ / tháng</th><th>Ghi chú</th><th>Người khai báo</th><th>Thao tác</th></tr></thead><tbody id="socialInsuranceTableBody"><tr><td colspan="8" class="empty">Đang tải dữ liệu...</td></tr></tbody></table></div>
           </div>
         </section>
+
+        <section id="diligenceDaysView" class="view">
+          <div class="panel payroll-deductions-panel">
+            <div class="panel-title payroll-title">
+              <div>
+                <h2>Ngày công chuyên cần</h2>
+                <p>Khai báo bổ sung ngày công chuyên cần theo tháng cho tài xế Travel và Xe Hàng để cộng vào tổng ngày công tính lương và xét thưởng đủ công.</p>
+              </div>
+              <div class="payroll-controls">
+                <label>Nhóm tài xế <select id="diligenceFilterViewType"><option value="">Tất cả nhóm</option><option value="travel">Lái xe Travel</option><option value="cargo">Xe Hàng</option></select></label>
+                <label>Tháng <input id="diligenceFilterMonth" type="month" /></label>
+                <button class="secondary" id="diligenceRefreshButton" type="button">Tải lại</button>
+                <button id="openDiligenceDialogButton" type="button">+ Khai báo công chuyên cần</button>
+              </div>
+            </div>
+            <div class="payroll-summary" id="diligenceDaysSummary">Đang tải dữ liệu ngày công chuyên cần...</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>STT</th>
+                    <th>Mã NV</th>
+                    <th>Họ và tên</th>
+                    <th>Nhóm tài xế</th>
+                    <th>Tháng</th>
+                    <th>Công chuẩn</th>
+                    <th>Công thực tế</th>
+                    <th>Công chuyên cần (+)</th>
+                    <th>Tổng công tính lương</th>
+                    <th>Ghi chú / Lý do</th>
+                    <th>Người khai báo</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="diligenceDaysTableBody">
+                  <tr><td colspan="12" class="empty">Đang tải dữ liệu...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <dialog id="diligenceDaysDialog" class="salary-dialog">
+          <div class="dialog-panel salary-dialog-panel deduction-dialog-panel">
+            <div class="salary-dialog-title">
+              <div>
+                <h2 id="diligenceDialogTitle">Khai báo ngày công chuyên cần</h2>
+                <p>Số ngày công khai báo thêm sẽ được cộng trực tiếp vào tổng ngày công tính lương và xét thưởng đủ công của tháng.</p>
+              </div>
+              <button class="secondary small" id="closeDiligenceDialog" type="button">Đóng</button>
+            </div>
+            <form id="diligenceDaysForm" class="salary-form">
+              <label class="required">Tháng áp dụng<input id="diligenceMonthInput" type="month" required /></label>
+              <label class="required">Nhóm tài xế<select id="diligenceViewType" required><option value="travel">Lái xe Travel</option><option value="cargo">Xe Hàng</option></select></label>
+              <label class="required">Nhân viên<select id="diligenceEmployeeSelect" data-searchable="true" required><option value="">Chọn nhân viên</option></select></label>
+              <div id="diligencePreviewBox" class="payroll-summary" style="margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+                <span id="diligencePreviewText">Chọn nhân viên để xem số công thực tế trong tháng.</span>
+                <button class="secondary small" id="diligenceAutoFillButton" type="button" hidden>Điền đủ công chuẩn</button>
+              </div>
+              <label class="required">Số ngày công chuyên cần cộng thêm<input id="diligenceDaysAmount" type="number" min="0.5" max="31" step="0.5" placeholder="Ví dụ: 7" required /></label>
+              <label>Ghi chú / Lý do<textarea id="diligenceDaysNote" rows="3" maxlength="500" placeholder="Ví dụ: Duyệt bổ sung đủ 28 công chuyên cần..."></textarea></label>
+              <div class="fuel-form-actions">
+                <span id="diligenceFormStatus" class="form-status"></span>
+                <button id="diligenceSubmitButton" type="submit">Lưu khai báo</button>
+                <button class="secondary" id="cancelDiligenceDialog" type="button">Hủy</button>
+              </div>
+            </form>
+          </div>
+        </dialog>
 
         <dialog id="socialInsuranceDialog" class="salary-dialog">
           <div class="dialog-panel salary-dialog-panel deduction-dialog-panel">
@@ -2020,6 +2090,6 @@
       </form>
     </dialog>
 
-  <script src="/legacy/app.js?v=electric-bonus-20261208" type="module"></script>
+  <script src="/legacy/app.js?v=diligence-days-20261208" type="module"></script>
   </body>
 </html>

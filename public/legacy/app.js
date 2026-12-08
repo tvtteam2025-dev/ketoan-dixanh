@@ -40,6 +40,7 @@ const state = {
   closedPayroll: { month: "", viewType: "travel", rows: [], locked: false },
   payrollDeductions: { month: "", rows: [], drivers: [] },
   socialInsurance: { rows: [], drivers: [] },
+  diligenceDays: { month: "", viewType: "", requiredDays: 28, locks: {}, drivers: [], rows: [] },
   deductionTypes: [],
   carWash: { rows: [], drivers: [], onShiftDrivers: [], fromDate: "", toDate: "", vehicleCount: 0, washCount: 0 },
   fuel: { rows: [], drivers: [], prices: [], standard: [], standardMonth: "", standardRate: 0.075, price: 0, priceDeclared: false, standardLocked: false, standardLockedBy: "", standardLockedAt: "" },
@@ -97,6 +98,7 @@ const pageMeta = {
   incidentReports: ["Biên bản", "Tạo và theo dõi biên bản theo luồng Điều hành - Nhân sự - Trình ký."],
   attendance: ["Chấm Công Lái Xe", "Chọn nhóm tài xế để xem bảng công Travel hoặc Xe Hàng."],
   cargoAttendance: ["Chấm Công Xe Hàng", "Bảng công riêng cho lái xe Tải Van 945KG."],
+  diligenceDays: ["Ngày công chuyên cần", "Khai báo bổ sung ngày công chuyên cần theo tháng cho tài xế Travel và Xe Hàng."],
   driverSalaries: ["Khai báo lương lái xe", "Lưu tài khoản nhận lương và mức lương theo từng tháng hiệu lực."],
   driverAreas: ["Khu vực hoạt động lái xe", "Kế toán khai báo khu vực theo mã nhân viên để dùng khi xuất Lệnh nộp tiền."],
   payroll: ["Bảng lương lái xe", "Tổng hợp lương Travel và Xe Hàng theo từng tháng."],
@@ -871,7 +873,7 @@ async function checkAppVersion() {
 }
 
 const disabledViews = new Set(["overnightCalculator"]);
-const accountingViews = new Set(["orders", "incidentReports", "attendance", "cargoAttendance", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "socialInsurance", "invoiceOrders", "debtOrders", "commissionOrders", "reports", "permissions"]);
+const accountingViews = new Set(["orders", "incidentReports", "attendance", "cargoAttendance", "diligenceDays", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "socialInsurance", "invoiceOrders", "debtOrders", "commissionOrders", "reports", "permissions"]);
 const accountingActions = new Set(["manage_invoices", "create_invoice_groups", "export_invoices", "export_excel", "export_debts", "manage_debts", "manage_commissions", "export_commissions", "manage_remittance_status", "manage_attendance", "manage_fuel", "manage_car_wash", "manage_driver_salaries", "manage_payroll_deductions", "lock_payroll", "manage_users"]);
 
 function can(action) {
@@ -883,7 +885,7 @@ function can(action) {
 function canView(view) {
   if (!accountingViews.has(view)) return false;
   if (view === "incidentReports" && ["admin", "ke_toan"].includes(state.currentUser?.role)) return true;
-  if (["attendance", "cargoAttendance", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "socialInsurance"].includes(view) && ["admin", "ke_toan"].includes(state.currentUser?.role)) return true;
+  if (["attendance", "cargoAttendance", "diligenceDays", "fuel", "fuelStandard", "fuelPrices", "carWash", "driverSalaries", "payroll", "closedPayroll", "payrollDeductions", "socialInsurance"].includes(view) && ["admin", "ke_toan"].includes(state.currentUser?.role)) return true;
   if (state.currentUser?.role === "admin") return true;
   return (state.permissions.views || []).includes(view);
 }
@@ -1565,6 +1567,7 @@ function switchView(view) {
   if (view === "closedPayroll") loadClosedPayroll(false);
   if (view === "payrollDeductions") loadPayrollDeductions(false);
   if (view === "socialInsurance") loadSocialInsurance();
+  if (view === "diligenceDays") loadDiligenceDays(false);
   if (view === "cskhShiftReports") syncCskhShiftForm();
   if (view === "incidentReports") renderIncidentReports();
   if (state.currentUser && !_bootstrappingSession) loadData(state.activeView, false);
@@ -3790,6 +3793,7 @@ const viewRenderers = {
   incidentReports: () => renderIncidentReports(),
   driverSalaries: () => renderDriverSalaries(),
   driverAreas: () => renderDriverAreas(),
+  diligenceDays: () => renderDiligenceDays(),
   fuel: () => renderFuelRecords(),
   fuelPrices: () => renderFuelPrices(),
   fuelStandard: () => renderFuelStandard(),
@@ -5037,12 +5041,12 @@ function renderPayroll() {
   const allowanceAmount=(row,type)=>payrollSalaryAllowances(row).filter(item=>(String(item.type||"Khác").trim()||"Khác")===type).reduce((sum,item)=>sum+salaryNumber(item.amount),0);
   const deductionAmount=(row,type)=>(row.deductions||[]).filter(item=>(String(item.type||"Khoản trừ").trim()||"Khoản trừ")===type).reduce((sum,item)=>sum+salaryNumber(item.amount),0);
   const deductionIsRecurring=(row,type)=>(row.deductions||[]).some(item=>(String(item.type||"Khoản trừ").trim()||"Khoản trừ")===type&&item.recurring);
-  const columns=["STT","Mã NV","Họ và tên","Loại xe","Công chuẩn","Công thực tế","Lương cơ bản",...allowanceTypes,"Tổng phụ cấp",...orderedDeductionTypes,"Tổng khoản trừ","Ghi chú",...(isCargo?["Giờ nghỉ trưa/ngày","Giờ tăng ca tính lương","Tiền tăng ca"]:[]),"Thưởng đủ công","Ngày lễ đi làm","Thưởng ngày lễ",...(isCargo?["Số ngày còn phép trong tháng","Tiền thưởng ngày công tăng ca"]:["Phụ cấp sạc điện","Doanh thu tháng","Thưởng doanh thu 10%","Thưởng tiết kiệm xăng","Thu vượt định mức"]),"Tổng lương","Thao tác"];
+  const columns=["STT","Mã NV","Họ và tên","Loại xe","Công chuẩn","Công thực tế","Công chuyên cần","Tổng công","Lương cơ bản",...allowanceTypes,"Tổng phụ cấp",...orderedDeductionTypes,"Tổng khoản trừ","Ghi chú",...(isCargo?["Giờ nghỉ trưa/ngày","Giờ tăng ca tính lương","Tiền tăng ca"]:[]),"Thưởng đủ công","Ngày lễ đi làm","Thưởng ngày lễ",...(isCargo?["Số ngày còn phép trong tháng","Tiền thưởng ngày công tăng ca"]:["Phụ cấp sạc điện","Doanh thu tháng","Thưởng doanh thu 10%","Thưởng tiết kiệm xăng","Thu vượt định mức"]),"Tổng lương","Thao tác"];
   head.innerHTML=`<tr>${columns.map(label=>`<th>${escapeHtml(label)}</th>`).join("")}</tr>`;
-  body.innerHTML=rows.map((row,index)=>`<tr class="payroll-driver-row" data-code="${escapeHtml(row.employeeCode)}"><td>${index+1}</td><td><strong>${escapeHtml(row.employeeCode)}</strong></td><td><button class="link-button payroll-driver-detail" data-code="${escapeHtml(row.employeeCode)}" type="button">${escapeHtml(row.employeeName)}</button></td><td>${row.requiredDays}</td><td><strong>${row.workDays}</strong></td><td class="money">${formatMoney(row.baseSalary)}</td>${allowanceTypes.map(type=>`<td class="money">${formatMoney(allowanceAmount(row,type))}</td>`).join("")}<td class="money">${formatMoney(payrollTotalAllowance(row))}</td>${orderedDeductionTypes.map(type=>`<td class="money payroll-deduction-cell"><input class="payroll-deduction-input" data-code="${escapeHtml(row.employeeCode)}" data-name="${escapeHtml(row.employeeName)}" data-type="${escapeHtml(type)}" value="${escapeHtml(deductionAmount(row,type)?formatMoney(deductionAmount(row,type)):"")}" placeholder="0" inputmode="numeric" ${payload.locked||deductionIsRecurring(row,type)?"disabled":""} title="${deductionIsRecurring(row,type)?"Khoản BHXH định kỳ được chỉnh tại mục Khai báo BHXH":""}" aria-label="${escapeHtml(type)} của ${escapeHtml(row.employeeName)}" /></td>`).join("")}<td class="money">${formatMoney(row.totalDeduction)}</td><td class="payroll-note-cell"><input class="payroll-note-input" data-code="${escapeHtml(row.employeeCode)}" value="${escapeHtml(row.payrollNote||"")}" placeholder="Ghi chú (nếu là Khác)..." maxlength="500" ${payload.locked?"disabled":""} aria-label="Ghi chú của ${escapeHtml(row.employeeName)}" /></td>${isCargo?`<td>${Number(row.lunchBreakHours||0).toLocaleString("vi-VN")} giờ</td><td>${payrollOvertimeText(row.overtimeMinutes)}</td><td class="money">${formatMoney(row.overtimePay)}</td>`:""}<td class="money">${formatMoney(row.attendanceBonus)}</td><td><strong>${row.holidayWorkDays||0}</strong></td><td class="money payroll-holiday-bonus">${formatMoney(row.holidayBonus)}</td>${isCargo?`<td><strong>${row.remainingLeaveDays||0}</strong></td><td class="money">${formatMoney(row.extraWorkdayBonus)}</td>`:`<td class="money">${formatMoney(payrollElectricChargingBonus(row))}</td><td class="money">${formatMoney(row.travelRevenue)}</td><td class="money">${formatMoney(row.travelRevenueBonus)}</td><td class="money">${formatMoney(row.fuelSavingBonus)}</td><td class="money">${formatMoney(row.fuelOveruseCharge)}</td>`}<td class="money salary-total-cell">${formatMoney(row.totalSalary)}</td><td>${row.salaryDeclared?"":`<button class="small payroll-declare-salary" data-code="${escapeHtml(row.employeeCode)}" data-name="${escapeHtml(row.employeeName)}" type="button">Khai báo ngay</button>`}</td></tr>`).join("")||`<tr><td colspan="${columns.length}" class="empty">Không có dữ liệu tài xế trong tháng này.</td></tr>`;
+  body.innerHTML=rows.map((row,index)=>{const dDays=Number(row.diligenceDays||0),effDays=Number(row.effectiveWorkDays??(Number(row.workDays||0)+dDays));const dCell=payload.locked?(dDays>0?`<strong>+${dDays.toLocaleString("vi-VN")}</strong>`:"0"):`<button class="link-button payroll-diligence-trigger" data-code="${escapeHtml(row.employeeCode)}" type="button" title="${escapeHtml(row.diligenceNote?`Lý do: ${row.diligenceNote} (Bấm để sửa)`:"Bấm để khai báo ngày công chuyên cần")}">${dDays>0?`+${dDays.toLocaleString("vi-VN")}`:"+ Thêm"}</button>`;return `<tr class="payroll-driver-row" data-code="${escapeHtml(row.employeeCode)}"><td>${index+1}</td><td><strong>${escapeHtml(row.employeeCode)}</strong></td><td><button class="link-button payroll-driver-detail" data-code="${escapeHtml(row.employeeCode)}" type="button">${escapeHtml(row.employeeName)}</button></td><td>${row.requiredDays}</td><td>${row.workDays}</td><td>${dCell}</td><td><strong>${effDays.toLocaleString("vi-VN")}</strong></td><td class="money">${formatMoney(row.baseSalary)}</td>${allowanceTypes.map(type=>`<td class="money">${formatMoney(allowanceAmount(row,type))}</td>`).join("")}<td class="money">${formatMoney(payrollTotalAllowance(row))}</td>${orderedDeductionTypes.map(type=>`<td class="money payroll-deduction-cell"><input class="payroll-deduction-input" data-code="${escapeHtml(row.employeeCode)}" data-name="${escapeHtml(row.employeeName)}" data-type="${escapeHtml(type)}" value="${escapeHtml(deductionAmount(row,type)?formatMoney(deductionAmount(row,type)):"")}" placeholder="0" inputmode="numeric" ${payload.locked||deductionIsRecurring(row,type)?"disabled":""} title="${deductionIsRecurring(row,type)?"Khoản BHXH định kỳ được chỉnh tại mục Khai báo BHXH":""}" aria-label="${escapeHtml(type)} của ${escapeHtml(row.employeeName)}" /></td>`).join("")}<td class="money">${formatMoney(row.totalDeduction)}</td><td class="payroll-note-cell"><input class="payroll-note-input" data-code="${escapeHtml(row.employeeCode)}" value="${escapeHtml(row.payrollNote||"")}" placeholder="Ghi chú (nếu là Khác)..." maxlength="500" ${payload.locked?"disabled":""} aria-label="Ghi chú của ${escapeHtml(row.employeeName)}" /></td>${isCargo?`<td>${Number(row.lunchBreakHours||0).toLocaleString("vi-VN")} giờ</td><td>${payrollOvertimeText(row.overtimeMinutes)}</td><td class="money">${formatMoney(row.overtimePay)}</td>`:""}<td class="money">${formatMoney(row.attendanceBonus)}</td><td><strong>${row.holidayWorkDays||0}</strong></td><td class="money payroll-holiday-bonus">${formatMoney(row.holidayBonus)}</td>${isCargo?`<td><strong>${row.remainingLeaveDays||0}</strong></td><td class="money">${formatMoney(row.extraWorkdayBonus)}</td>`:`<td class="money">${formatMoney(payrollElectricChargingBonus(row))}</td><td class="money">${formatMoney(row.travelRevenue)}</td><td class="money">${formatMoney(row.travelRevenueBonus)}</td><td class="money">${formatMoney(row.fuelSavingBonus)}</td><td class="money">${formatMoney(row.fuelOveruseCharge)}</td>`}<td class="money salary-total-cell">${formatMoney(row.totalSalary)}</td><td>${row.salaryDeclared?"":`<button class="small payroll-declare-salary" data-code="${escapeHtml(row.employeeCode)}" data-name="${escapeHtml(row.employeeName)}" type="button">Khai báo ngay</button>`}</td></tr>`;}).join("")||`<tr><td colspan="${columns.length}" class="empty">Không có dữ liệu tài xế trong tháng này.</td></tr>`;
   rows.forEach((row,index)=>body.rows[index]?.children[2]?.insertAdjacentHTML("afterend",`<td>${escapeHtml(row.vehicleType||"—")}</td>`));
-  const total=rows.reduce((sum,row)=>sum+salaryNumber(row.totalSalary),0),deductionTotal=rows.reduce((sum,row)=>sum+salaryNumber(row.totalDeduction),0),bonus=formatMoney(payload.bonusAmount||0),holidayBonus=formatMoney(payload.holidayBonusTotal||0),extraWorkdayBonus=formatMoney(payload.extraWorkdayBonusTotal||0),electricBonus=formatMoney(payload.electricChargingBonusTotal??rows.reduce((sum,row)=>sum+payrollElectricChargingBonus(row),0)),revenueBonus=formatMoney(payload.travelRevenueBonusTotal||0),fuelBonus=formatMoney(payload.fuelSavingBonusTotal||0),fuelCharge=formatMoney(payload.fuelOveruseChargeTotal||0);
-  summary.textContent=`${isCargo?"Xe Hàng":"Travel"} · Công chuẩn ${payload.requiredDays||0} ngày · ${isCargo?"Thưởng đủ công theo chức vụ":`Thưởng đủ công ${bonus}`} · ${payload.holidays?.length||0} ngày lễ · Thưởng ngày lễ ${holidayBonus}${isCargo?` · Thưởng ngày công tăng ca ${extraWorkdayBonus}`:` · Phụ cấp sạc điện ${electricBonus} · Thưởng doanh thu ${payload.travelRevenueBonusRate||10}% ${revenueBonus} · Thưởng tiết kiệm xăng ${fuelBonus} · Thu vượt định mức ${fuelCharge}`} · Khoản trừ ${formatMoney(deductionTotal)} · ${rows.length} tài xế · Tổng lương ${formatMoney(total)}${payload.locked ? " · ĐÃ CHỐT LƯƠNG" : ""}`;
+  const total=rows.reduce((sum,row)=>sum+salaryNumber(row.totalSalary),0),deductionTotal=rows.reduce((sum,row)=>sum+salaryNumber(row.totalDeduction),0),bonus=formatMoney(payload.bonusAmount||0),holidayBonus=formatMoney(payload.holidayBonusTotal||0),extraWorkdayBonus=formatMoney(payload.extraWorkdayBonusTotal||0),electricBonus=formatMoney(payload.electricChargingBonusTotal??rows.reduce((sum,row)=>sum+payrollElectricChargingBonus(row),0)),revenueBonus=formatMoney(payload.travelRevenueBonusTotal||0),fuelBonus=formatMoney(payload.fuelSavingBonusTotal||0),fuelCharge=formatMoney(payload.fuelOveruseChargeTotal||0),diligenceTotal=Number(payload.diligenceDaysTotal??rows.reduce((sum,row)=>sum+Number(row.diligenceDays||0),0));
+  summary.textContent=`${isCargo?"Xe Hàng":"Travel"} · Công chuẩn ${payload.requiredDays||0} ngày${diligenceTotal>0?` · Công chuyên cần +${diligenceTotal.toLocaleString("vi-VN")} ngày`:""} · ${isCargo?"Thưởng đủ công theo chức vụ":`Thưởng đủ công ${bonus}`} · ${payload.holidays?.length||0} ngày lễ · Thưởng ngày lễ ${holidayBonus}${isCargo?` · Thưởng ngày công tăng ca ${extraWorkdayBonus}`:` · Phụ cấp sạc điện ${electricBonus} · Thưởng doanh thu ${payload.travelRevenueBonusRate||10}% ${revenueBonus} · Thưởng tiết kiệm xăng ${fuelBonus} · Thu vượt định mức ${fuelCharge}`} · Khoản trừ ${formatMoney(deductionTotal)} · ${rows.length} tài xế · Tổng lương ${formatMoney(total)}${payload.locked ? " · ĐÃ CHỐT LƯƠNG" : ""}`;
 }
 
 async function saveInlinePayrollDeduction(input) {
@@ -5203,7 +5207,7 @@ function openClosedPayrollDetail(code) {
   const deductions=Array.isArray(row.deductions)?row.deductions:[];
   content.innerHTML=`<div class="payroll-detail-layout"><div class="payroll-detail-info">
     <div class="payroll-detail-identity"><strong>${escapeHtml(row.employeeName||"")}</strong><span>${escapeHtml(row.employeeCode||"")} · ${payload.viewType==="cargo"?"Xe Hàng":"Lái xe Travel"}</span></div>
-    <div class="payroll-detail-grid">${detail("Tháng",payload.month)}${detail("Công thực tế",row.workDays||0)}${detail("Lương cơ bản",formatMoney(row.baseSalary),"money")}${detail("Tổng phụ cấp",formatMoney(payrollTotalAllowance(row)),"money")}${detail("Tổng khoản trừ",formatMoney(row.totalDeduction),"money")}${payload.viewType==="cargo"?`${detail("Giờ nghỉ trưa/ngày",`${Number(row.lunchBreakHours||0).toLocaleString("vi-VN")} giờ`)}${detail("Giờ tăng ca tính lương",payrollOvertimeText(row.overtimeMinutes))}${detail("Tiền tăng ca",formatMoney(row.overtimePay),"money")}${detail("Số ngày còn phép trong tháng",row.remainingLeaveDays||0)}${detail("Tiền thưởng ngày công tăng ca",formatMoney(row.extraWorkdayBonus),"money")}`:""}${detail("Thưởng đủ công",formatMoney(row.attendanceBonus),"money")}${detail("Ngày lễ đi làm",row.holidayWorkDays||0)}${detail("Thưởng ngày lễ",formatMoney(row.holidayBonus),"money")}${payload.viewType!=="cargo"?`${detail("Phụ cấp sạc điện",formatMoney(payrollElectricChargingBonus(row)),"money")}${detail("Doanh thu tháng",formatMoney(row.travelRevenue),"money")}${detail("Thưởng doanh thu 10%",formatMoney(row.travelRevenueBonus),"money")}${detail("Thưởng tiết kiệm xăng",formatMoney(row.fuelSavingBonus),"money")}${detail("Thu vượt định mức",formatMoney(row.fuelOveruseCharge),"money")}`:""}${detail("Tổng lương",formatMoney(row.totalSalary),"money")}</div>
+    <div class="payroll-detail-grid">${detail("Tháng",payload.month)}${detail("Công thực tế",row.workDays||0)}${detail("Công chuyên cần",Number(row.diligenceDays||0)>0?`+${Number(row.diligenceDays).toLocaleString("vi-VN")}`:"0")}${detail("Tổng công tính lương",Number(row.effectiveWorkDays??(Number(row.workDays||0)+Number(row.diligenceDays||0))).toLocaleString("vi-VN"))}${detail("Lương cơ bản",formatMoney(row.baseSalary),"money")}${detail("Tổng phụ cấp",formatMoney(payrollTotalAllowance(row)),"money")}${detail("Tổng khoản trừ",formatMoney(row.totalDeduction),"money")}${payload.viewType==="cargo"?`${detail("Giờ nghỉ trưa/ngày",`${Number(row.lunchBreakHours||0).toLocaleString("vi-VN")} giờ`)}${detail("Giờ tăng ca tính lương",payrollOvertimeText(row.overtimeMinutes))}${detail("Tiền tăng ca",formatMoney(row.overtimePay),"money")}${detail("Số ngày còn phép trong tháng",row.remainingLeaveDays||0)}${detail("Tiền thưởng ngày công tăng ca",formatMoney(row.extraWorkdayBonus),"money")}`:""}${detail("Thưởng đủ công",formatMoney(row.attendanceBonus),"money")}${detail("Ngày lễ đi làm",row.holidayWorkDays||0)}${detail("Thưởng ngày lễ",formatMoney(row.holidayBonus),"money")}${payload.viewType!=="cargo"?`${detail("Phụ cấp sạc điện",formatMoney(payrollElectricChargingBonus(row)),"money")}${detail("Doanh thu tháng",formatMoney(row.travelRevenue),"money")}${detail("Thưởng doanh thu 10%",formatMoney(row.travelRevenueBonus),"money")}${detail("Thưởng tiết kiệm xăng",formatMoney(row.fuelSavingBonus),"money")}${detail("Thu vượt định mức",formatMoney(row.fuelOveruseCharge),"money")}`:""}${detail("Tổng lương",formatMoney(row.totalSalary),"money")}</div>
     <h3>Các khoản phụ cấp</h3><div class="payroll-detail-allowances">${allowances.length?allowances.map(item=>`<div><span>${escapeHtml(item.type||"Khác")}</span><strong>${formatMoney(item.amount)}</strong></div>`).join(""):"<span class=\"muted\">Không có phụ cấp</span>"}</div>
     <h3>Các khoản trừ</h3><div class="payroll-detail-allowances payroll-detail-deductions">${deductions.length?deductions.map(item=>`<div><span>${escapeHtml(item.type||"Khoản trừ")}${item.note?`<small class=\"muted\">${escapeHtml(item.note)}</small>`:""}</span><strong>${formatMoney(item.amount)}</strong></div>`).join(""):"<span class=\"muted\">Không có khoản trừ</span>"}</div>
     <h3>Thông tin nhận lương</h3><div class="payroll-detail-grid">${detail("Ngân hàng",row.bankName)}${detail("Số tài khoản",row.accountNumber)}${detail("Chủ tài khoản",row.accountHolder)}${detail("Trạng thái",transferred?"Đã chuyển lương":"Chưa chuyển")}${transferred?detail("Người xác nhận",row.transferredBy||""):""}${transferred?detail("Thời gian",row.transferredAt?new Date(row.transferredAt).toLocaleString("vi-VN"):""):""}</div>
@@ -5233,13 +5237,14 @@ function renderClosedPayroll() {
   [...knownDeductionTypes,...rows.flatMap(row=>(row.deductions||[]).map(item=>String(item.type||"Khoản trừ").trim()||"Khoản trừ"))].forEach(type=>{if(type&&!deductionTypes.includes(type))deductionTypes.push(type);});
   const orderedDeductionTypes=orderDeductionTypes(deductionTypes);
   const deductionAmount=(row,type)=>(row.deductions||[]).filter(item=>(String(item.type||"Khoản trừ").trim()||"Khoản trừ")===type).reduce((sum,item)=>sum+salaryNumber(item.amount),0);
-  const columns=["STT","Mã NV","Họ và tên","Loại xe","Công thực tế","Lương cơ bản",...allowanceTypes,"Tổng phụ cấp",...orderedDeductionTypes,"Tổng khoản trừ",...(isCargo?["Giờ nghỉ trưa/ngày","Giờ tăng ca tính lương","Tiền tăng ca"]:[]),"Thưởng đủ công","Ngày lễ đi làm","Thưởng ngày lễ",...(isCargo?["Số ngày còn phép trong tháng","Tiền thưởng ngày công tăng ca"]:["Phụ cấp sạc điện","Doanh thu tháng","Thưởng doanh thu 10%","Thưởng tiết kiệm xăng","Thu vượt định mức"]),"Tổng lương","Ghi chú","Ngân hàng","Số tài khoản","QR nhận lương","Trạng thái chuyển","Người xác nhận","Thao tác"];
+  const columns=["STT","Mã NV","Họ và tên","Loại xe","Công thực tế","Công chuyên cần","Tổng công","Lương cơ bản",...allowanceTypes,"Tổng phụ cấp",...orderedDeductionTypes,"Tổng khoản trừ",...(isCargo?["Giờ nghỉ trưa/ngày","Giờ tăng ca tính lương","Tiền tăng ca"]:[]),"Thưởng đủ công","Ngày lễ đi làm","Thưởng ngày lễ",...(isCargo?["Số ngày còn phép trong tháng","Tiền thưởng ngày công tăng ca"]:["Phụ cấp sạc điện","Doanh thu tháng","Thưởng doanh thu 10%","Thưởng tiết kiệm xăng","Thu vượt định mức"]),"Tổng lương","Ghi chú","Ngân hàng","Số tài khoản","QR nhận lương","Trạng thái chuyển","Người xác nhận","Thao tác"];
   head.innerHTML=`<tr>${columns.map(label=>`<th>${escapeHtml(label)}</th>`).join("")}</tr>`;
   body.innerHTML=rows.map((row,index)=>{
     const qr=closedPayrollQrUrl(row,payload.month);
     const transferred=row.remittanceStatus==="transferred";
     const transferredAt=row.transferredAt?new Date(row.transferredAt).toLocaleString("vi-VN"):"";
-    return `<tr><td>${index+1}</td><td><strong>${escapeHtml(row.employeeCode)}</strong></td><td><button class="link-button closed-payroll-detail" data-code="${escapeHtml(row.employeeCode)}" type="button">${escapeHtml(row.employeeName)}</button></td><td><strong>${row.workDays||0}</strong></td><td class="money">${formatMoney(row.baseSalary)}</td>${allowanceTypes.map(type=>`<td class="money">${formatMoney(allowanceAmount(row,type))}</td>`).join("")}<td class="money">${formatMoney(payrollTotalAllowance(row))}</td>${orderedDeductionTypes.map(type=>`<td class="money payroll-deduction-cell">${formatMoney(deductionAmount(row,type))}</td>`).join("")}<td class="money">${formatMoney(row.totalDeduction)}</td>${isCargo?`<td>${Number(row.lunchBreakHours||0).toLocaleString("vi-VN")} giờ</td><td>${payrollOvertimeText(row.overtimeMinutes)}</td><td class="money">${formatMoney(row.overtimePay)}</td>`:""}<td class="money">${formatMoney(row.attendanceBonus)}</td><td><strong>${row.holidayWorkDays||0}</strong></td><td class="money payroll-holiday-bonus">${formatMoney(row.holidayBonus)}</td>${isCargo?`<td><strong>${row.remainingLeaveDays||0}</strong></td><td class="money">${formatMoney(row.extraWorkdayBonus)}</td>`:`<td class="money">${formatMoney(payrollElectricChargingBonus(row))}</td><td class="money">${formatMoney(row.travelRevenue)}</td><td class="money">${formatMoney(row.travelRevenueBonus)}</td><td class="money">${formatMoney(row.fuelSavingBonus)}</td><td class="money">${formatMoney(row.fuelOveruseCharge)}</td>`}<td class="money salary-total-cell">${formatMoney(row.totalSalary)}</td><td class="payroll-note-cell">${escapeHtml(row.payrollNote||"")}</td><td>${escapeHtml(row.bankName)}</td><td>${escapeHtml(row.accountNumber)}</td><td>${qr?`<img class="payroll-qr" src="${escapeHtml(qr)}" alt="QR nhận lương ${escapeHtml(row.employeeName)}" loading="lazy" />`:`<span class="muted">Chưa đủ thông tin</span>`}</td><td>${transferred?`<span class="payroll-transfer-status done">Đã chuyển</span>`:`<span class="payroll-transfer-status pending">Chưa chuyển</span>`}</td><td>${escapeHtml(row.transferredBy||"")}<small class="muted">${escapeHtml(transferredAt)}</small></td><td><div class="row-actions"><button class="small secondary closed-payroll-detail" data-code="${escapeHtml(row.employeeCode)}" type="button">Chi tiết</button>${transferred?`<span class="muted">Đã xác nhận</span>`:`<button class="small closed-payroll-transfer" data-code="${escapeHtml(row.employeeCode)}" type="button">Đã chuyển lương</button>`}</div></td></tr>`;
+    const dDays=Number(row.diligenceDays||0),effDays=Number(row.effectiveWorkDays??(Number(row.workDays||0)+dDays));
+    return `<tr><td>${index+1}</td><td><strong>${escapeHtml(row.employeeCode)}</strong></td><td><button class="link-button closed-payroll-detail" data-code="${escapeHtml(row.employeeCode)}" type="button">${escapeHtml(row.employeeName)}</button></td><td>${row.workDays||0}</td><td>${dDays>0?`<strong>+${dDays.toLocaleString("vi-VN")}</strong>`:"0"}</td><td><strong>${effDays.toLocaleString("vi-VN")}</strong></td><td class="money">${formatMoney(row.baseSalary)}</td>${allowanceTypes.map(type=>`<td class="money">${formatMoney(allowanceAmount(row,type))}</td>`).join("")}<td class="money">${formatMoney(payrollTotalAllowance(row))}</td>${orderedDeductionTypes.map(type=>`<td class="money payroll-deduction-cell">${formatMoney(deductionAmount(row,type))}</td>`).join("")}<td class="money">${formatMoney(row.totalDeduction)}</td>${isCargo?`<td>${Number(row.lunchBreakHours||0).toLocaleString("vi-VN")} giờ</td><td>${payrollOvertimeText(row.overtimeMinutes)}</td><td class="money">${formatMoney(row.overtimePay)}</td>`:""}<td class="money">${formatMoney(row.attendanceBonus)}</td><td><strong>${row.holidayWorkDays||0}</strong></td><td class="money payroll-holiday-bonus">${formatMoney(row.holidayBonus)}</td>${isCargo?`<td><strong>${row.remainingLeaveDays||0}</strong></td><td class="money">${formatMoney(row.extraWorkdayBonus)}</td>`:`<td class="money">${formatMoney(payrollElectricChargingBonus(row))}</td><td class="money">${formatMoney(row.travelRevenue)}</td><td class="money">${formatMoney(row.travelRevenueBonus)}</td><td class="money">${formatMoney(row.fuelSavingBonus)}</td><td class="money">${formatMoney(row.fuelOveruseCharge)}</td>`}<td class="money salary-total-cell">${formatMoney(row.totalSalary)}</td><td class="payroll-note-cell">${escapeHtml(row.payrollNote||"")}</td><td>${escapeHtml(row.bankName)}</td><td>${escapeHtml(row.accountNumber)}</td><td>${qr?`<img class="payroll-qr" src="${escapeHtml(qr)}" alt="QR nhận lương ${escapeHtml(row.employeeName)}" loading="lazy" />`:`<span class="muted">Chưa đủ thông tin</span>`}</td><td>${transferred?`<span class="payroll-transfer-status done">Đã chuyển</span>`:`<span class="payroll-transfer-status pending">Chưa chuyển</span>`}</td><td>${escapeHtml(row.transferredBy||"")}<small class="muted">${escapeHtml(transferredAt)}</small></td><td><div class="row-actions"><button class="small secondary closed-payroll-detail" data-code="${escapeHtml(row.employeeCode)}" type="button">Chi tiết</button>${transferred?`<span class="muted">Đã xác nhận</span>`:`<button class="small closed-payroll-transfer" data-code="${escapeHtml(row.employeeCode)}" type="button">Đã chuyển lương</button>`}</div></td></tr>`;
   }).join("")||`<tr><td colspan="${columns.length}" class="empty">Bảng lương đã chốt chưa có dòng dữ liệu.</td></tr>`;
   rows.forEach((row,index)=>body.rows[index]?.children[2]?.insertAdjacentHTML("afterend",`<td>${escapeHtml(row.vehicleType||"—")}</td>`));
   const transferredCount=rows.filter(row=>row.remittanceStatus==="transferred").length;
@@ -5329,7 +5334,7 @@ document.querySelector("#payrollLockButton")?.addEventListener("click", async ()
     if (button) { button.disabled = false; button.textContent = "CHỐT LƯƠNG"; }
   }
 });
-document.querySelector("#payrollTableBody")?.addEventListener("click",event=>{const detailButton=event.target.closest(".payroll-driver-detail");if(detailButton){const row=(state.payroll.rows||[]).find(item=>String(item.employeeCode||"").toUpperCase()===String(detailButton.dataset.code||"").toUpperCase());if(row)openDeductionDialog({...row,month:state.payroll.month||document.querySelector("#payrollMonth")?.value||localMonthForInput(),viewType:state.payroll.viewType||document.querySelector("#payrollViewType")?.value||"travel",locked:Boolean(state.payroll.locked)});return;}const button=event.target.closest(".payroll-declare-salary");if(button)openSalaryFromPayroll(button);});
+document.querySelector("#payrollTableBody")?.addEventListener("click",event=>{const diligenceBtn=event.target.closest(".payroll-diligence-trigger");if(diligenceBtn){const row=(state.payroll.rows||[]).find(item=>String(item.employeeCode||"").toUpperCase()===String(diligenceBtn.dataset.code||"").toUpperCase());if(row)openDiligenceFromPayroll(row);return;}const detailButton=event.target.closest(".payroll-driver-detail");if(detailButton){const row=(state.payroll.rows||[]).find(item=>String(item.employeeCode||"").toUpperCase()===String(detailButton.dataset.code||"").toUpperCase());if(row)openDeductionDialog({...row,month:state.payroll.month||document.querySelector("#payrollMonth")?.value||localMonthForInput(),viewType:state.payroll.viewType||document.querySelector("#payrollViewType")?.value||"travel",locked:Boolean(state.payroll.locked)});return;}const button=event.target.closest(".payroll-declare-salary");if(button)openSalaryFromPayroll(button);});
 document.querySelector("#payrollTableBody")?.addEventListener("change",event=>{const input=event.target.closest(".payroll-deduction-input");if(input){saveInlinePayrollDeduction(input);return;}const note=event.target.closest(".payroll-note-input");if(note)saveInlinePayrollNote(note);});
 document.querySelector("#closedPayrollRefresh")?.addEventListener("click",()=>loadClosedPayroll(true));
 document.querySelector("#closedPayrollExport")?.addEventListener("click",exportClosedPayroll);
@@ -5511,11 +5516,287 @@ document.querySelector("#cancelSocialInsuranceDialog")?.addEventListener("click"
 document.querySelector("#socialInsuranceForm")?.addEventListener("submit",saveSocialInsurance);
 document.querySelector("#socialInsuranceTableBody")?.addEventListener("click",manageSocialInsuranceClick);
 
+let _diligenceDialogDrivers = [];
+let _diligenceDialogRequiredDays = 28;
+let _diligenceDialogLocks = {};
+
+function renderDiligenceEmployeeOptions(selectedCode = "") {
+  const select = document.querySelector("#diligenceEmployeeSelect");
+  const vt = document.querySelector("#diligenceViewType")?.value || "travel";
+  if (!select) return;
+  const keepCode = selectedCode || select.value;
+  const list = (_diligenceDialogDrivers || []).filter(item => item.viewType === vt);
+  select.innerHTML = `<option value="">Chọn nhân viên</option>${list
+    .map(
+      driver =>
+        `<option value="${escapeHtml(driver.employeeCode)}" data-name="${escapeHtml(driver.employeeName)}" data-actual="${Number(driver.actualWorkDays || 0)}" data-required="${Number(driver.requiredDays || _diligenceDialogRequiredDays || 28)}">${escapeHtml(driver.employeeName)} · ${escapeHtml(driver.employeeCode)} (Công thực tế: ${Number(driver.actualWorkDays || 0)}/${Number(driver.requiredDays || _diligenceDialogRequiredDays || 28)})</option>`,
+    )
+    .join("")}`;
+  if (keepCode && [...select.options].some(opt => opt.value === keepCode)) {
+    select.value = keepCode;
+  }
+  scheduleSearchableSelectRefresh();
+  updateDiligencePreview();
+}
+
+function updateDiligencePreview() {
+  const select = document.querySelector("#diligenceEmployeeSelect");
+  const opt = select?.selectedOptions?.[0];
+  const amountInput = document.querySelector("#diligenceDaysAmount");
+  const previewText = document.querySelector("#diligencePreviewText");
+  const autoFillBtn = document.querySelector("#diligenceAutoFillButton");
+  if (!previewText) return;
+  if (!opt || !opt.value) {
+    previewText.textContent = "Chọn nhân viên để xem số công thực tế trong tháng.";
+    if (autoFillBtn) autoFillBtn.hidden = true;
+    return;
+  }
+  const actual = Number(opt.dataset.actual || 0);
+  const required = Number(opt.dataset.required || _diligenceDialogRequiredDays || 28);
+  const added = Math.max(0, Number(amountInput?.value || 0));
+  const missing = Math.max(0, Number((required - actual).toFixed(2)));
+  const afterTotal = Number((actual + added).toFixed(2));
+  previewText.textContent = `Công chuẩn: ${required} ngày · Công thực tế: ${actual.toLocaleString("vi-VN")} ngày${missing > 0 ? ` · Còn thiếu: ${missing.toLocaleString("vi-VN")} ngày` : " · Đã đủ công chuẩn"} → Tổng công tính lương: ${afterTotal.toLocaleString("vi-VN")} ngày`;
+  if (autoFillBtn) {
+    autoFillBtn.hidden = !(missing > 0);
+    if (missing > 0) {
+      autoFillBtn.textContent = `Điền đủ ${required} công (+${missing.toLocaleString("vi-VN")})`;
+      autoFillBtn.dataset.missing = String(missing);
+    }
+  }
+}
+
+async function refreshDiligenceDialogContext(month, selectedCode = "") {
+  const targetMonth = month || document.querySelector("#diligenceMonthInput")?.value || localMonthForInput();
+  try {
+    const payload = await fetchJson(`/api/proxy/accounting/diligence-days?month=${encodeURIComponent(targetMonth)}`, {}, 90000);
+    _diligenceDialogDrivers = payload.drivers || [];
+    _diligenceDialogRequiredDays = Number(payload.requiredDays || 28);
+    _diligenceDialogLocks = payload.locks || {};
+    if (state.diligenceDays?.month === targetMonth) {
+      state.diligenceDays = { ...state.diligenceDays, ...payload };
+    }
+  } catch {
+    _diligenceDialogDrivers = state.diligenceDays?.drivers || [];
+  }
+  renderDiligenceEmployeeOptions(selectedCode);
+  const vt = document.querySelector("#diligenceViewType")?.value || "travel";
+  const locked = Boolean(_diligenceDialogLocks?.[vt]);
+  const statusEl = document.querySelector("#diligenceFormStatus");
+  const submitBtn = document.querySelector("#diligenceSubmitButton");
+  if (submitBtn) submitBtn.disabled = locked;
+  if (statusEl) statusEl.textContent = locked ? "Nhóm này đã chốt lương trong tháng đã chọn, không thể chỉnh sửa." : "";
+}
+
+function renderDiligenceDays() {
+  const payload = state.diligenceDays || {};
+  const body = document.querySelector("#diligenceDaysTableBody");
+  const summary = document.querySelector("#diligenceDaysSummary");
+  if (!body || !summary) return;
+  const filterVt = document.querySelector("#diligenceFilterViewType")?.value || "";
+  const rows = (payload.rows || []).filter(row => !filterVt || row.viewType === filterVt);
+  body.innerHTML =
+    rows
+      .map((row, index) => {
+        const vtLabel = row.viewType === "cargo" ? "Xe Hàng" : "Lái xe Travel";
+        const actual = Number(row.actualWorkDays || 0);
+        const added = Number(row.days || 0);
+        const eff = Number(row.effectiveWorkDays ?? actual + added);
+        const req = Number(row.requiredDays || payload.requiredDays || 28);
+        const operator = row.updatedBy || row.createdBy || "—";
+        const timeText = row.updatedAt || row.createdAt || "";
+        return `<tr>
+          <td>${index + 1}</td>
+          <td><strong>${escapeHtml(row.employeeCode)}</strong></td>
+          <td><strong>${escapeHtml(row.employeeName || row.employeeCode)}</strong></td>
+          <td><span class="pill">${escapeHtml(vtLabel)}</span></td>
+          <td>${escapeHtml(row.month || payload.month || "")}</td>
+          <td>${req}</td>
+          <td>${actual.toLocaleString("vi-VN")}</td>
+          <td><strong>+${added.toLocaleString("vi-VN")}</strong></td>
+          <td><strong>${eff.toLocaleString("vi-VN")}</strong></td>
+          <td>${escapeHtml(row.note || "—")}</td>
+          <td>${escapeHtml(operator)}${timeText ? `<div class="muted">${escapeHtml(timeText.slice(0, 16).replace("T", " "))}</div>` : ""}</td>
+          <td>${
+            row.locked
+              ? `<span class="muted">Đã chốt lương</span>`
+              : `<div class="row-actions"><button class="small secondary" data-action="edit-diligence" data-id="${escapeHtml(row.id)}" type="button">Sửa</button><button class="small danger" data-action="delete-diligence" data-id="${escapeHtml(row.id)}" type="button">Xóa</button></div>`
+          }</td>
+        </tr>`;
+      })
+      .join("") || `<tr><td colspan="12" class="empty">Chưa có khai báo ngày công chuyên cần nào trong tháng ${escapeHtml(payload.month || "")}.</td></tr>`;
+  const totalAdded = rows.reduce((sum, item) => sum + Number(item.days || 0), 0);
+  const lockNotes = [];
+  if (payload.locks?.travel) lockNotes.push("Travel đã chốt lương");
+  if (payload.locks?.cargo) lockNotes.push("Xe Hàng đã chốt lương");
+  summary.textContent = `Tháng ${payload.month || ""} · Công chuẩn ${payload.requiredDays || 28} ngày · ${rows.length} nhân viên được khai báo · Tổng cộng +${Number(totalAdded.toFixed(2)).toLocaleString("vi-VN")} ngày công chuyên cần${lockNotes.length ? ` · (${lockNotes.join(", ")})` : ""}`;
+}
+
+async function loadDiligenceDays(useSelected = true) {
+  const monthInput = document.querySelector("#diligenceFilterMonth");
+  if (monthInput && !monthInput.value) monthInput.value = state.payroll?.month || localMonthForInput();
+  const month = useSelected && monthInput?.value ? monthInput.value : state.diligenceDays?.month || monthInput?.value || localMonthForInput();
+  if (monthInput) monthInput.value = month;
+  const summary = document.querySelector("#diligenceDaysSummary");
+  if (summary) summary.textContent = "Đang tải dữ liệu ngày công chuyên cần...";
+  try {
+    const payload = await fetchJson(`/api/proxy/accounting/diligence-days?month=${encodeURIComponent(month)}`, {}, 90000);
+    state.diligenceDays = payload;
+    _diligenceDialogDrivers = payload.drivers || [];
+    _diligenceDialogRequiredDays = Number(payload.requiredDays || 28);
+    _diligenceDialogLocks = payload.locks || {};
+    renderDiligenceDays();
+  } catch (error) {
+    if (summary) summary.textContent = error.message || "Không thể tải ngày công chuyên cần.";
+  }
+}
+
+async function openDiligenceDialog(row = null) {
+  const dialog = document.querySelector("#diligenceDaysDialog");
+  const form = document.querySelector("#diligenceDaysForm");
+  if (!dialog || !form) return;
+  form.reset();
+  form.dataset.editing = row?.id || "";
+  const defaultMonth = row?.month || document.querySelector("#diligenceFilterMonth")?.value || state.payroll?.month || localMonthForInput();
+  const defaultVt = row?.viewType || document.querySelector("#diligenceFilterViewType")?.value || state.payroll?.viewType || "travel";
+  document.querySelector("#diligenceDialogTitle").textContent = row?.id
+    ? `Sửa công chuyên cần · ${row.employeeName || row.employeeCode}`
+    : "Khai báo ngày công chuyên cần";
+  document.querySelector("#diligenceMonthInput").value = defaultMonth;
+  document.querySelector("#diligenceViewType").value = defaultVt;
+  document.querySelector("#diligenceDaysAmount").value = row?.days ? String(row.days) : "";
+  document.querySelector("#diligenceDaysNote").value = row?.note || "";
+  document.querySelector("#diligenceFormStatus").textContent = "";
+  dialog.showModal();
+  await refreshDiligenceDialogContext(defaultMonth, row?.employeeCode || "");
+}
+
+async function openDiligenceFromPayroll(payrollRow) {
+  const month = state.payroll?.month || document.querySelector("#payrollMonth")?.value || localMonthForInput();
+  const viewType = state.payroll?.viewType || document.querySelector("#payrollViewType")?.value || "travel";
+  await openDiligenceDialog({
+    id: payrollRow.diligenceId || "",
+    month,
+    viewType,
+    employeeCode: payrollRow.employeeCode,
+    employeeName: payrollRow.employeeName,
+    days: Number(payrollRow.diligenceDays || 0) > 0 ? payrollRow.diligenceDays : "",
+    note: payrollRow.diligenceNote || "",
+  });
+}
+
+function closeDiligenceDialog() {
+  document.querySelector("#diligenceDaysDialog")?.close();
+}
+
+async function saveDiligenceDays(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const month = document.querySelector("#diligenceMonthInput")?.value || "";
+  const viewType = document.querySelector("#diligenceViewType")?.value || "travel";
+  const empSelect = document.querySelector("#diligenceEmployeeSelect");
+  const opt = empSelect?.selectedOptions?.[0];
+  const days = Number(document.querySelector("#diligenceDaysAmount")?.value || 0);
+  const note = document.querySelector("#diligenceDaysNote")?.value.trim() || "";
+  const statusEl = document.querySelector("#diligenceFormStatus");
+  if (!month || !empSelect?.value || !(days > 0)) {
+    alert("Vui lòng chọn tháng, nhân viên và nhập số ngày công chuyên cần lớn hơn 0.");
+    return;
+  }
+  const submitBtn = document.querySelector("#diligenceSubmitButton");
+  if (submitBtn) submitBtn.disabled = true;
+  if (statusEl) statusEl.textContent = "Đang lưu...";
+  try {
+    const id = form.dataset.editing;
+    await fetchJson(
+      id ? `/api/proxy/accounting/diligence-days/${encodeURIComponent(id)}` : "/api/proxy/accounting/diligence-days",
+      {
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          month,
+          viewType,
+          employeeCode: empSelect.value,
+          employeeName: opt?.dataset?.name || "",
+          days,
+          note,
+        }),
+      },
+      90000,
+    );
+    closeDiligenceDialog();
+    const filterMonth = document.querySelector("#diligenceFilterMonth");
+    if (filterMonth) filterMonth.value = month;
+    const tasks = [loadDiligenceDays(true)];
+    const currentPayrollMonth = state.payroll?.month || document.querySelector("#payrollMonth")?.value;
+    if (currentPayrollMonth === month) tasks.push(loadPayroll(true));
+    await Promise.all(tasks);
+  } catch (error) {
+    if (statusEl) statusEl.textContent = error.message || "Không thể lưu khai báo ngày công chuyên cần.";
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+async function manageDiligenceTableClick(event) {
+  const button = event.target.closest("button[data-action]");
+  const id = button?.dataset?.id;
+  if (!button || !id) return;
+  const row = (state.diligenceDays?.rows || []).find(item => String(item.id) === String(id));
+  if (!row) return;
+  if (button.dataset.action === "edit-diligence") {
+    await openDiligenceDialog(row);
+    return;
+  }
+  if (button.dataset.action === "delete-diligence") {
+    if (!confirm(`Xóa +${row.days} ngày công chuyên cần của ${row.employeeName || row.employeeCode} (tháng ${row.month})?`)) return;
+    try {
+      await fetchJson(`/api/proxy/accounting/diligence-days/${encodeURIComponent(id)}`, { method: "DELETE" }, 90000);
+      const tasks = [loadDiligenceDays(true)];
+      const currentPayrollMonth = state.payroll?.month || document.querySelector("#payrollMonth")?.value;
+      if (currentPayrollMonth === row.month) tasks.push(loadPayroll(true));
+      await Promise.all(tasks);
+    } catch (error) {
+      alert(error.message || "Không thể xóa ngày công chuyên cần.");
+    }
+  }
+}
+
+document.querySelector("#openDiligenceDialogButton")?.addEventListener("click", () => openDiligenceDialog());
+document.querySelector("#closeDiligenceDialog")?.addEventListener("click", closeDiligenceDialog);
+document.querySelector("#cancelDiligenceDialog")?.addEventListener("click", closeDiligenceDialog);
+document.querySelector("#diligenceRefreshButton")?.addEventListener("click", () => loadDiligenceDays(true));
+document.querySelector("#diligenceFilterMonth")?.addEventListener("change", () => loadDiligenceDays(true));
+document.querySelector("#diligenceFilterViewType")?.addEventListener("change", renderDiligenceDays);
+document.querySelector("#diligenceMonthInput")?.addEventListener("change", e => refreshDiligenceDialogContext(e.target.value));
+document.querySelector("#diligenceViewType")?.addEventListener("change", () => {
+  const vt = document.querySelector("#diligenceViewType")?.value || "travel";
+  const locked = Boolean(_diligenceDialogLocks?.[vt]);
+  const submitBtn = document.querySelector("#diligenceSubmitButton");
+  const statusEl = document.querySelector("#diligenceFormStatus");
+  if (submitBtn) submitBtn.disabled = locked;
+  if (statusEl) statusEl.textContent = locked ? "Nhóm này đã chốt lương trong tháng đã chọn, không thể chỉnh sửa." : "";
+  renderDiligenceEmployeeOptions();
+});
+document.querySelector("#diligenceEmployeeSelect")?.addEventListener("change", updateDiligencePreview);
+document.querySelector("#diligenceDaysAmount")?.addEventListener("input", updateDiligencePreview);
+document.querySelector("#diligenceAutoFillButton")?.addEventListener("click", e => {
+  const missing = Number(e.currentTarget.dataset.missing || 0);
+  const amountInput = document.querySelector("#diligenceDaysAmount");
+  if (amountInput && missing > 0) {
+    amountInput.value = String(missing);
+    updateDiligencePreview();
+  }
+});
+document.querySelector("#diligenceDaysForm")?.addEventListener("submit", saveDiligenceDays);
+document.querySelector("#diligenceDaysTableBody")?.addEventListener("click", manageDiligenceTableClick);
+
 const viewDataSources = {
   dashboard: ["roster", "franchiseVehicles", "customers", "contracts", "orders"],
   orders: ["systemCatalogs", "roster", "franchiseVehicles", "customers", "contracts", "vouchers", "promotions", "orders", "orderFeedback"],
   attendance: [],
   cargoAttendance: [],
+  diligenceDays: [],
   fuel: [],
   fuelStandard: [],
   fuelPrices: [],
